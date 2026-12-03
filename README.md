@@ -1,20 +1,28 @@
 # Screenmark
 
+![Screenmark: draw on your screen and highlight your cursor](docs/images/social-preview-1-hero.png)
+
 Screen annotation and cursor presentation tools for Linux Mint and other X11 desktops:
 draw over any window, highlight or spotlight the cursor, and zoom around it while you
 present, teach or record. Written in Python with PyQt6 and python-xlib.
 
 ## Install
 
+Download `Screenmark-x86_64.AppImage` from the [latest release](https://github.com/Poukame/screenmark/releases/latest), then:
+
 ```bash
-chmod +x dist/Screenmark-x86_64.AppImage
-./dist/Screenmark-x86_64.AppImage
+chmod +x Screenmark-x86_64.AppImage
+./Screenmark-x86_64.AppImage
 ```
 
 Screenmark lives in the system tray. Left-click the tray icon to annotate, or right-click it for the menu.
 Turn on *Settings → General → Start Screenmark when you log in* for autostart.
 
 ## Features
+
+![Annotation tools: arrows, shapes, text and highlighter over any app](docs/images/social-preview-2-annotate.png)
+
+![Cursor tools: highlight, spotlight and zoom](docs/images/social-preview-3-cursor.png)
 
 | Feature | Details |
 |---|---|
