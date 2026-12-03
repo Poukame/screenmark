@@ -32,7 +32,7 @@ class Controller:
         self.s = Settings()
         self.x = XState()
         self.magnifier = DesktopMagnifier()
-        self.toast = Toast()
+        self.toast = Toast(self.s)
         self.cursor = CursorOverlay(self.s, self.x, self.magnifier)
         self.annotate = AnnotateOverlay(self.s, self.x)
         self.annotate.closed.connect(self._update_menu)
@@ -332,7 +332,7 @@ def main(argv=None):
     server.newConnection.connect(on_conn)
 
     if not QSystemTrayIcon.isSystemTrayAvailable():
-        ctl.toast.show_message("No system tray found: use the global shortcuts or `screenmark settings`.", 5000)
+        ctl.toast.show_message("No system tray found: use the global shortcuts or `screenmark settings`.", 5000, force=True)
     if cmd:
         QTimer.singleShot(300, lambda: ctl.run_command(cmd))
 

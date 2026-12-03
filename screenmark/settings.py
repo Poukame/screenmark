@@ -13,6 +13,7 @@ DEFAULTS = {
     "start_at_login": False,
     "highlight_at_login": False,
     "show_tray_icon": True,
+    "show_messages": False,                  # on-screen messages (tool name, line weight…)
     "screenshot_dir": os.path.join(os.path.expanduser("~/Pictures"), "Screenmark"),
 
     # Annotate

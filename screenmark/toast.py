@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import QWidget
 
 
 class Toast(QWidget):
-    def __init__(self):
+    def __init__(self, settings=None):
         super().__init__(None, Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.WindowStaysOnTopHint
                          | Qt.WindowType.X11BypassWindowManagerHint
@@ -13,6 +13,7 @@ class Toast(QWidget):
                          | Qt.WindowType.ToolTip)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.s = settings
         self.text = ""
         self.font_ = QFont()
         self.font_.setPointSize(13)
@@ -20,7 +21,10 @@ class Toast(QWidget):
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.hide)
 
-    def show_message(self, text, ms=1600):
+    def show_message(self, text, ms=1600, force=False):
+        """Show a message; skipped when on-screen messages are off, unless `force`."""
+        if not force and self.s is not None and not self.s.get("show_messages", False):
+            return
         self.text = text
         fm = QFontMetrics(self.font_)
         w = fm.horizontalAdvance(text) + 48

@@ -28,7 +28,7 @@ Turn on *Settings → General → Start Screenmark when you log in* for autostar
 |---|---|
 | Annotate screen (with or without controls) | Free hand, highlighter, arrow, rectangle, circle, text. Floating controls bar |
 | Favorite colors, random colors, line weight | 5 favorite colors (keys 1–5), `[` `]`, Alt+1–9 |
-| Drawing modifiers | Shift: straight lines, squares, circles, 45° arrows · Alt: fill · Ctrl: toggle auto-erase |
+| Drawing modifiers | Shift: straight lines, squares, circles, 45° arrows · Alt: fill · Ctrl: opposite of the auto-erase setting for that stroke |
 | Select and delete items | Right-click an item to delete it |
 | Auto erase with delay, keep session | Yes (Settings → Annotate) |
 | Whiteboard | `W` |

@@ -34,7 +34,7 @@ HELP_LINES = [
     ("Alt + 1 – 9", "Set line weight (1 = thin, 9 = thick)"),
     ("Shift (drawing)", "Straight lines, squares, circles, 45° arrows"),
     ("Alt (drawing)", "Fill rectangles and circles"),
-    ("Ctrl (drawing)", "Toggle auto-erase for this stroke"),
+    ("Ctrl (drawing)", "Opposite of the auto-erase setting for this stroke"),
     ("Right-click", "Delete the item under the cursor"),
     ("Ctrl+Z / Ctrl+Shift+Z", "Undo / Redo"),
     ("Delete or E", "Clear all"),
@@ -287,6 +287,14 @@ class AnnotateOverlay(QWidget):
         self.fade_timer.setInterval(30)
         self.fade_timer.timeout.connect(self._fade_tick)
         self.fade_timer.start()
+        self.s.changed.connect(self._on_setting_changed)
+
+    def _on_setting_changed(self, key):
+        # line weight is also edited from the settings dialog: follow it live
+        if key in ("annotate_line_weight", "*"):
+            self.weight = max(MIN_WEIGHT, min(MAX_WEIGHT, int(self.s["annotate_line_weight"])))
+            self.bar.refresh()
+            self.update()
 
     # ---------------------------------------------------------- lifecycle
     def set_global_shortcuts(self, shortcuts):
