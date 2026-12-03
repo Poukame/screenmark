@@ -1,0 +1,62 @@
+# Screenmark
+
+Screen annotation and cursor presentation tools for Linux Mint and other X11 desktops:
+draw over any window, highlight or spotlight the cursor, and zoom around it while you
+present, teach or record. Written in Python with PyQt6 and python-xlib.
+
+## Install
+
+```bash
+chmod +x dist/Screenmark-x86_64.AppImage
+./dist/Screenmark-x86_64.AppImage
+```
+
+Screenmark lives in the system tray. Left-click the tray icon to annotate, or right-click it for the menu.
+Turn on *Settings → General → Start Screenmark when you log in* for autostart.
+
+## Features
+
+| Feature | Details |
+|---|---|
+| Annotate screen (with or without controls) | Free hand, highlighter, arrow, rectangle, circle, text. Floating controls bar |
+| Favorite colors, random colors, line weight | 5 favorite colors (keys 1–5), `[` `]`, Alt+1–9 |
+| Drawing modifiers | Shift: straight lines, squares, circles, 45° arrows · Alt: fill · Ctrl: toggle auto-erase |
+| Select and delete items | Right-click an item to delete it |
+| Auto erase with delay, keep session | Yes (Settings → Annotate) |
+| Whiteboard | `W` |
+| Interactive mode | `I` lets clicks through to your apps. Press the annotate shortcut to draw again |
+| Save / copy screenshot | `Ctrl+S` (to ~/Pictures/Screenmark) / `Ctrl+C` |
+| Annotation tool indicator, shortcut overlay | Yes, plus `?` for the overlay |
+| Highlight cursor | Circle, squircle or rhombus; color, opacity, size, solid/dashed border, glow |
+| Click animation, show only on click, hide when idle | Ripple or pulse |
+| Spotlight | Circle or squircle, size, darkness |
+| Zoom cursor | Live lens (circle or squircle), level, size, border, dim background |
+| Full screen zoom | Uses Cinnamon's/GNOME's built-in magnifier, with a fallback when that isn't available |
+| Size / zoom shortcuts while active | `[` `]` size, `-` `=` zoom level (grabbed only while a mode is on) |
+| Global shortcuts (editable) | Ctrl+Alt+A annotate · Ctrl+Alt+Shift+A without controls · Ctrl+Alt+H highlight · Ctrl+Alt+S spotlight · Ctrl+Alt+Z zoom · Ctrl+Alt+F full screen zoom |
+
+Command line (it also controls a running instance, so you can bind these in Cinnamon's Keyboard settings):
+
+```bash
+Screenmark-x86_64.AppImage annotate|annotate-no-controls|highlight|spotlight|zoom|full-screen-zoom|clear|settings|quit
+```
+
+Settings are stored in `~/.config/screenmark/settings.json`.
+
+## Limitations
+
+- Wayland. Screenmark needs an X11 session; Linux Mint Cinnamon uses X11 by default.
+- The zoom lens builds its image from the application windows under the cursor, so Cinnamon's own panel shows up dark inside the lens.
+
+## Development
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install PyQt6 python-xlib
+.venv/bin/python -m screenmark
+./build-appimage.sh          # -> dist/Screenmark-x86_64.AppImage
+```
+
+## License
+
+Screenmark is free software, released under the [GNU General Public License v3.0 or later](LICENSE).
+The AppImage bundles PyQt6 (GPL-3.0), Qt 6 (LGPL-3.0) and python-xlib (LGPL-2.1+).

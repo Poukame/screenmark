@@ -1,0 +1,24 @@
+[Desktop Entry]
+Type=Application
+Name=Screenmark
+GenericName=Screen Annotation
+Comment=Annotate the screen, highlight, spotlight and zoom the cursor while presenting
+Exec=screenmark %U
+Icon=screenmark
+Terminal=false
+Categories=Utility;Education;
+Keywords=annotate;draw;presentation;highlight;cursor;spotlight;zoom;
+StartupNotify=false
+Actions=Annotate;Highlight;Settings;
+
+[Desktop Action Annotate]
+Name=Annotate Screen
+Exec=screenmark annotate
+
+[Desktop Action Highlight]
+Name=Highlight Cursor
+Exec=screenmark highlight
+
+[Desktop Action Settings]
+Name=Settings
+Exec=screenmark settings

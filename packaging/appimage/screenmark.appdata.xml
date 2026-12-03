@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>screenmark</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Screenmark</name>
+  <summary>Screen annotation and cursor highlighting for presentations</summary>
+  <description>
+    <p>Draw arrows, shapes, text and free-hand strokes over any window, highlight or
+    spotlight the mouse cursor, show click animations and zoom around the cursor.
+    Designed for Linux desktops running X11 (Linux Mint Cinnamon, MATE, Xfce).</p>
+  </description>
+  <launchable type="desktop-id">screenmark.desktop</launchable>
+  <categories><category>Utility</category></categories>
+</component>
