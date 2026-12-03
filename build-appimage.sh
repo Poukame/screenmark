@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Screenmark-x86_64.AppImage (portable Python 3.12 + PyQt6 bundled).
+# Build Screenmark-x86_64_v<version>.AppImage (portable Python 3.12 + PyQt6 bundled).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -9,6 +9,9 @@ if [ ! -x "$PY" ]; then
     PY=.venv/bin/python
 fi
 "$PY" -m pip install -q --upgrade pip build python-appimage PyQt6 python-xlib
+
+VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)
+[ -n "$VERSION" ] || { echo "Could not read the version from pyproject.toml" >&2; exit 1; }
 
 rm -rf build dist
 "$PY" -m build --wheel --outdir dist >/dev/null
@@ -36,5 +39,5 @@ from screenmark.icon import draw_icon; draw_icon(256).save('$RECIPE/screenmark.p
 "$PY" -m python_appimage build app -p 3.12 -n Screenmark "$RECIPE"
 # python-appimage may name the file after a desktop action; normalise it
 OUT=$(ls -t ./*-x86_64.AppImage | head -1)
-mv -f "$OUT" dist/Screenmark-x86_64.AppImage
+mv -f "$OUT" "dist/Screenmark-x86_64_v$VERSION.AppImage"
 ls -lh dist/*.AppImage

@@ -8,11 +8,11 @@ present, teach or record. Written in Python with PyQt6 and python-xlib.
 
 ## Install
 
-Download `Screenmark-x86_64.AppImage` from the [latest release](https://github.com/Poukame/screenmark/releases/latest), then:
+Download `Screenmark-x86_64_v<version>.AppImage` from the [latest release](https://github.com/Poukame/screenmark/releases/latest), then:
 
 ```bash
-chmod +x Screenmark-x86_64.AppImage
-./Screenmark-x86_64.AppImage
+chmod +x Screenmark-x86_64_v*.AppImage
+./Screenmark-x86_64_v*.AppImage
 ```
 
 Screenmark lives in the system tray. Left-click the tray icon to annotate, or right-click it for the menu.
@@ -46,7 +46,7 @@ Turn on *Settings → General → Start Screenmark when you log in* for autostar
 Command line (it also controls a running instance, so you can bind these in Cinnamon's Keyboard settings):
 
 ```bash
-Screenmark-x86_64.AppImage annotate|annotate-no-controls|highlight|spotlight|zoom|full-screen-zoom|clear|settings|quit
+Screenmark-x86_64_v<version>.AppImage annotate|annotate-no-controls|highlight|spotlight|zoom|full-screen-zoom|clear|settings|quit
 ```
 
 Settings are stored in `~/.config/screenmark/settings.json`.
@@ -61,7 +61,7 @@ Settings are stored in `~/.config/screenmark/settings.json`.
 ```bash
 python3 -m venv .venv && .venv/bin/pip install PyQt6 python-xlib
 .venv/bin/python -m screenmark
-./build-appimage.sh          # -> dist/Screenmark-x86_64.AppImage
+./build-appimage.sh          # -> dist/Screenmark-x86_64_v<version>.AppImage
 ```
 
 ## License
