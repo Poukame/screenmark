@@ -30,6 +30,7 @@ DEFAULTS = {
     "annotate_text_font": "Sans Serif",
     "annotate_text_size": 28,
     "annotate_text_placeholder": True,
+    "annotate_bar_pos": None,                # [x, y] desktop coords of the tool bar, None = top centre
 
     # Cursor highlight
     "highlight_shape": "circle",             # circle | squircle | rhombus

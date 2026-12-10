@@ -4,7 +4,7 @@ import os
 import random
 import time
 
-from PyQt6.QtCore import QLineF, QPointF, QRect, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QLineF, QPoint, QPointF, QRect, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QKeySequence,
                          QPainter, QPainterPath, QPainterPathStroker, QPen, QPolygonF)
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QToolButton, QWidget
@@ -249,6 +249,10 @@ class ControlsBar(QWidget):
             self.move(e.globalPosition().toPoint() - self._drag)
 
     def mouseReleaseEvent(self, _e):
+        if self._drag is not None:
+            # remember where the bar was left, in desktop coordinates
+            p = self.overlay.geometry().topLeft() + self.pos()
+            self.overlay.s.set("annotate_bar_pos", [p.x(), p.y()])
         self._drag = None
 
 
@@ -311,14 +315,33 @@ class AnnotateOverlay(QWidget):
         self.interactive = False
         self.bar.setVisible(controls and True)
         self.bar.refresh()
-        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
-        g = screen.geometry().translated(-self.geometry().topLeft())
-        self.bar.move(g.x() + (g.width() - self.bar.width()) // 2, g.y() + 14)
+        self._place_bar()
         self.show()
         self.raise_()
         self._apply_cursor()
         QTimer.singleShot(0, self._take_focus)
         QTimer.singleShot(150, self._take_focus)
+
+    def _place_bar(self):
+        """Put the bar where it was last left, or top centre of the cursor's screen
+        when there is no saved spot or it is no longer on a connected screen."""
+        origin = self.geometry().topLeft()
+        size = self.bar.sizeHint()
+        saved = self.s["annotate_bar_pos"]
+        if (isinstance(saved, (list, tuple)) and len(saved) == 2
+                and all(isinstance(v, int) for v in saved)):
+            rect = QRect(saved[0], saved[1], size.width(), size.height())
+            screen = QGuiApplication.screenAt(rect.center())
+            # the grip (top-left corner) must be on that same screen to stay draggable
+            if screen is not None and screen.geometry().contains(rect.topLeft() + QPoint(12, 12)):
+                g = screen.geometry()
+                x = max(g.left(), min(rect.x(), g.right() + 1 - size.width()))
+                y = max(g.top(), min(rect.y(), g.bottom() + 1 - size.height()))
+                self.bar.move(x - origin.x(), y - origin.y())
+                return
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        g = screen.geometry().translated(-origin)
+        self.bar.move(g.x() + (g.width() - size.width()) // 2, g.y() + 14)
 
     def _take_focus(self):
         if not self.isVisible() or self.interactive:
