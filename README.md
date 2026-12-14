@@ -32,7 +32,7 @@ Turn on *Settings → General → Start Screenmark when you log in* for autostar
 | Select and delete items | Right-click an item to delete it |
 | Auto erase with delay, keep session | Yes (Settings → Annotate) |
 | Whiteboard | `W` |
-| Interactive mode | `I` lets clicks through to your apps. Press the annotate shortcut to draw again |
+| Use your apps while annotating | Hold `²` (the key left of `1`): clicks and scrolling go to the apps below, to change slides for example. Release it to draw again. The key can be changed in Settings → Annotate |
 | Save / copy screenshot | `Ctrl+S` (to ~/Pictures/Screenmark) / `Ctrl+C` |
 | Annotation tool indicator, shortcut overlay | Yes, plus `?` for the overlay |
 | Highlight cursor | Circle, squircle or rhombus; color, opacity, size, solid/dashed border, glow |

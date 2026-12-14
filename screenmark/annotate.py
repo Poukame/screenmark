@@ -27,6 +27,44 @@ WEIGHT_BY_DIGIT = [1, 2, 3, 4, 6, 8, 11, 15, 20]
 MIN_WEIGHT, MAX_WEIGHT = 1, 30
 FADE_S = 0.5
 
+# Keys the overlay already uses: they can't be the hold-to-click-through key.
+_RESERVED_KEYS = set(TOOL_BY_KEY) | {getattr(Qt.Key, f"Key_{d}") for d in range(10)} | {
+    Qt.Key.Key_BracketLeft, Qt.Key.Key_BracketRight, Qt.Key.Key_Delete, Qt.Key.Key_Backspace,
+    Qt.Key.Key_E, Qt.Key.Key_W, Qt.Key.Key_Tab, Qt.Key.Key_Escape, Qt.Key.Key_Question,
+    Qt.Key.Key_Slash, Qt.Key.Key_F1, Qt.Key.Key_Return, Qt.Key.Key_Enter}
+_MODIFIER_KEYS = {Qt.Key.Key_Control, Qt.Key.Key_Shift, Qt.Key.Key_Alt, Qt.Key.Key_Meta,
+                  Qt.Key.Key_Super_L, Qt.Key.Key_Super_R, Qt.Key.Key_AltGr, Qt.Key.Key_Hyper_L,
+                  Qt.Key.Key_Hyper_R, Qt.Key.Key_CapsLock, Qt.Key.Key_NumLock}
+
+
+def _key_value(k):
+    return int(getattr(k, "value", k))
+
+
+def passthrough_key(seq):
+    """Qt key code (int) of the hold-to-click-through key text, or None when unset."""
+    ks = QKeySequence(seq or "")
+    if ks.isEmpty():
+        return None
+    return _key_value(ks[0].key())
+
+
+def passthrough_key_problem(seq):
+    """Why this key text can't be the hold-to-click-through key, or None when it is fine."""
+    ks = QKeySequence(seq or "")
+    if ks.isEmpty():
+        return None
+    combo = ks[0]
+    if combo.keyboardModifiers() != Qt.KeyboardModifier.NoModifier or ks.count() > 1:
+        return ("Pick a single key, without Ctrl, Alt, Shift or Super: apps would receive "
+                "your clicks as Ctrl+click, Alt+click…")
+    key = _key_value(combo.key())
+    if key in {_key_value(k) for k in _MODIFIER_KEYS}:
+        return "Pick a normal key: apps would receive modifier keys along with your clicks."
+    if key in {_key_value(k) for k in _RESERVED_KEYS}:
+        return f"{ks.toString()} is already an annotation shortcut. Pick another key."
+    return None
+
 HELP_LINES = [
     ("F / H / A / R / C / T", "Free hand / Highlighter / Arrow / Rectangle / Circle / Text"),
     ("1 – 5", "Favorite colors"),
@@ -39,7 +77,7 @@ HELP_LINES = [
     ("Ctrl+Z / Ctrl+Shift+Z", "Undo / Redo"),
     ("Delete or E", "Clear all"),
     ("W", "Whiteboard"),
-    ("I", "Interactive mode (click through to apps)"),
+    (None, "Hold to click through to your apps"),       # key filled in from the settings
     ("Ctrl+S / Ctrl+C", "Save screenshot / Copy screenshot"),
     ("Tab", "Show / hide controls"),
     ("? or F1", "Show / hide this help"),
@@ -207,7 +245,6 @@ class ControlsBar(QWidget):
         lay.addWidget(self._button("⌫", "Clear all (Delete)", overlay.clear))
         self.wb_button = self._button("▢", "Whiteboard (W)", overlay.toggle_whiteboard, True)
         lay.addWidget(self.wb_button)
-        lay.addWidget(self._button("☝", "Interactive mode (I)", lambda: overlay.set_interactive(True)))
         lay.addWidget(self._button("⎙", "Save screenshot (Ctrl+S)", lambda: overlay.screenshot(False)))
         lay.addWidget(self._button("⧉", "Copy screenshot (Ctrl+C)", lambda: overlay.screenshot(True)))
         lay.addWidget(self._button("?", "Shortcuts (?)", overlay.toggle_help))
@@ -291,6 +328,11 @@ class AnnotateOverlay(QWidget):
         self.fade_timer.setInterval(30)
         self.fade_timer.timeout.connect(self._fade_tick)
         self.fade_timer.start()
+        # while the hold key is down: watch it on the X server in case its release is missed
+        self.hold_keycode = 0
+        self.hold_timer = QTimer(self)
+        self.hold_timer.setInterval(80)
+        self.hold_timer.timeout.connect(self._hold_tick)
         self.s.changed.connect(self._on_setting_changed)
 
     def _on_setting_changed(self, key):
@@ -354,6 +396,7 @@ class AnnotateOverlay(QWidget):
     def request_close(self):
         self.finish_text()
         self.releaseKeyboard()
+        self.hold_timer.stop()
         if self.interactive:
             self.x.set_click_through(self.winId(), False)
             self.interactive = False
@@ -366,21 +409,33 @@ class AnnotateOverlay(QWidget):
         self.s.set("annotate_color", self.color.name())
         self.closed.emit()
 
-    def set_interactive(self, on):
+    def set_interactive(self, on, keycode=0):
+        """Let clicks through to the apps below while the hold key is down.
+        The keyboard stays grabbed, so apps get plain clicks and never see the key."""
         if on == self.interactive:
             return
         self.finish_text()
         self.interactive = on
         self.x.set_click_through(self.winId(), on)
         if on:
-            self.releaseKeyboard()
-            seq = self.s["shortcuts"].get("annotate") or "the annotate shortcut"
-            self.message.emit(f"Interactive mode: you can use your apps. Press {seq} to draw again.")
+            self.hold_keycode = keycode
+            if keycode:
+                self.hold_timer.start()
         else:
+            self.hold_timer.stop()
+            self.hold_keycode = 0
             self.raise_()
             self._take_focus()
-            self.message.emit("Drawing mode")
         self.update()
+
+    def _hold_tick(self):
+        if not self.interactive:
+            self.hold_timer.stop()
+            return
+        if not self.x.key_down(self.hold_keycode):
+            self.set_interactive(False)
+        else:
+            self.raise_()    # a clicked app window may have been raised above the overlay
 
     def settings_changed(self):
         self.bar.refresh()
@@ -600,7 +655,26 @@ class AnnotateOverlay(QWidget):
         self.mouse = QPointF(-100, -100)
         self.update(old)
 
+    def _is_hold_key(self, e):
+        hold = passthrough_key(self.s["annotate_passthrough_key"])
+        return hold is not None and _key_value(e.key()) == hold
+
+    def keyReleaseEvent(self, e):
+        if self._is_hold_key(e) and not e.isAutoRepeat():
+            self.set_interactive(False)
+
     def keyPressEvent(self, e):
+        if self._is_hold_key(e):
+            # ignore auto-repeat, and don't cut a stroke in half
+            if not e.isAutoRepeat() and self.current is None:
+                self.set_interactive(True, e.nativeScanCode())
+            return
+        if self.interactive:
+            # held key + another key: only the global shortcuts still count
+            seq = QKeySequence(e.keyCombination()).toString()
+            if seq in self.global_matchers:
+                self.global_shortcut.emit(self.global_matchers[seq])
+            return
         key = e.key()
         mods = e.modifiers()
         ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
@@ -665,8 +739,6 @@ class AnnotateOverlay(QWidget):
             self.clear()
         elif key == Qt.Key.Key_W:
             self.toggle_whiteboard()
-        elif key == Qt.Key.Key_I:
-            self.set_interactive(True)
         elif key == Qt.Key.Key_Tab:
             self.toggle_controls()
         elif key in (Qt.Key.Key_Question, Qt.Key.Key_F1) or (key == Qt.Key.Key_Slash and shift):
@@ -750,9 +822,12 @@ class AnnotateOverlay(QWidget):
         f.setPixelSize(15)
         fm = QFontMetricsF(f)
         lh = fm.lineSpacing() + 8
-        kw = max(fm.horizontalAdvance(k) for k, _ in HELP_LINES) + 30
-        dw = max(fm.horizontalAdvance(d) for _, d in HELP_LINES)
-        w, h = kw + dw + 60, lh * len(HELP_LINES) + 70
+        hold = QKeySequence(self.s["annotate_passthrough_key"] or "").toString()
+        lines = [((f"{hold} (hold)" if k is None else k), d) for k, d in HELP_LINES
+                 if k is not None or hold]
+        kw = max(fm.horizontalAdvance(k) for k, _ in lines) + 30
+        dw = max(fm.horizontalAdvance(d) for _, d in lines)
+        w, h = kw + dw + 60, lh * len(lines) + 70
         box = QRectF(g.center().x() - w / 2, g.center().y() - h / 2, w, h)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(20, 20, 24, 235))
@@ -765,7 +840,7 @@ class AnnotateOverlay(QWidget):
         p.drawText(QRectF(box.x(), box.y() + 14, w, 30), Qt.AlignmentFlag.AlignCenter, "Annotate shortcuts")
         p.setFont(f)
         y = box.y() + 56
-        for k, d in HELP_LINES:
+        for k, d in lines:
             p.setPen(QColor(255, 214, 10))
             p.drawText(QPointF(box.x() + 30, y + fm.ascent()), k)
             p.setPen(QColor(235, 235, 235))

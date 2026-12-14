@@ -119,10 +119,7 @@ class Controller:
     # ------------------------------------------------------------- actions
     def toggle_annotate(self, controls=True):
         if self.annotate.isVisible():
-            if self.annotate.interactive:
-                self.annotate.set_interactive(False)
-            else:
-                self.annotate.request_close()
+            self.annotate.request_close()
         else:
             self.annotate.open(controls and self.s["annotate_show_controls"])
         self._update_menu()

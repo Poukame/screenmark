@@ -6,6 +6,7 @@ from PyQt6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDialo
                              QKeySequenceEdit, QLabel, QMessageBox, QPushButton, QSlider, QSpinBox,
                              QTabWidget, QVBoxLayout, QWidget)
 
+from .annotate import passthrough_key_problem
 from .settings import SHORTCUT_LABELS
 
 
@@ -161,7 +162,34 @@ class SettingsDialog(QDialog):
         f.addRow("Text font:", font)
         f.addRow("Text size:", self._spin("annotate_text_size", 8, 160, " px"))
         f.addRow(self._check("annotate_text_placeholder", "Show a placeholder in empty text boxes"))
+        f.addRow("Hold to use your apps:", self._passthrough_key())
         return w
+
+    def _passthrough_key(self):
+        """Key to hold while annotating to click through to the apps below."""
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        edit = QKeySequenceEdit(QKeySequence(self.s["annotate_passthrough_key"]))
+        edit.setMaximumSequenceLength(1)
+        edit.setToolTip("While you hold this key, clicks and scrolling go to the apps under the "
+                        "annotations (to change slides, for example). Release it to draw again.")
+
+        def finished():
+            seq = edit.keySequence().toString()
+            problem = passthrough_key_problem(seq)
+            if problem:
+                QMessageBox.warning(self, "Hold key", problem)
+                edit.setKeySequence(QKeySequence(self.s["annotate_passthrough_key"]))
+                return
+            self.s.set("annotate_passthrough_key", seq)
+
+        edit.editingFinished.connect(finished)
+        clear = QPushButton("Clear")
+        clear.clicked.connect(lambda: (edit.clear(), self.s.set("annotate_passthrough_key", "")))
+        h.addWidget(edit, 1)
+        h.addWidget(clear)
+        return row
 
     def _cursor(self):
         w = QWidget()

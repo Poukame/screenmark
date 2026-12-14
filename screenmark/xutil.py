@@ -150,6 +150,11 @@ class XState:
         down = bool(q.mask & (X.Button1Mask | X.Button2Mask | X.Button3Mask))
         return q.root_x, q.root_y, down
 
+    def key_down(self, keycode):
+        """True while the key with this X keycode is physically held down."""
+        keymap = self.disp.query_keymap()
+        return bool(keymap[keycode // 8] & (1 << (keycode % 8)))
+
     def set_click_through(self, wid, click_through):
         win = self.disp.create_resource_object("window", int(wid))
         if click_through:

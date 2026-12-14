@@ -31,6 +31,7 @@ DEFAULTS = {
     "annotate_text_size": 28,
     "annotate_text_placeholder": True,
     "annotate_bar_pos": None,                # [x, y] desktop coords of the tool bar, None = top centre
+    "annotate_passthrough_key": "²",         # hold to click through to apps; Qt key text, "" = off
 
     # Cursor highlight
     "highlight_shape": "circle",             # circle | squircle | rhombus
