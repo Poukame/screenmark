@@ -1,9 +1,9 @@
 ## 1.1.0 (2026-12-27)
 
-- **Update from the app.** Screenmark tells you when a new version is out, never while you are annotating. Click *Update* in Settings → About, then restart when it suits you. It looks for a new version when it starts and once a day; you can turn that off in the same tab.
+- **Update from the app.** Screenmark tells you when a new version is out, never while you are annotating, using the spotlight or zooming. Click *Update* in Settings → About, then restart when it suits you. It looks for a new version when it starts and once a day; you can turn that off in the same tab.
 - **New About tab.** Settings → About shows your version, what changed in it and whether a newer one is available.
 - **Also available as a Flatpak.** See the [README](https://github.com/Poukame/screenmark#install) for how to install it.
-- If you have 1.0.3 or earlier, download this version by hand one last time. After that, updates happen in the app.
+- If you have 1.0.3 or earlier, quit it (tray icon → Quit), then download this version by hand one last time. After that, updates happen in the app.
 
 ## 1.0.3 (2026-12-14)
 

@@ -36,7 +36,9 @@ Turn on *Settings → General → Start Screenmark when you log in* for autostar
 Screenmark looks for a new version when it starts and once a day, and tells you when there is one.
 Click *Update* in *Settings → About*, then restart when it suits you. You can turn the automatic check off there.
 
-Version 1.0.3 and earlier can't update themselves: download the latest AppImage by hand one last time.
+Version 1.0.3 and earlier can't update themselves: quit the old version (tray icon → *Quit*), then download the latest AppImage by hand one last time.
+
+If you switch between the AppImage and the Flatpak, turn off *Start Screenmark when you log in* in the old one and remove it, or both will start and compete for the shortcuts. Settings are not carried over.
 
 ## Features
 
@@ -86,11 +88,16 @@ python3 -m venv .venv && .venv/bin/pip install PyQt6 python-xlib
 .venv/bin/python -m screenmark
 ./build-appimage.sh          # -> dist/Screenmark-x86_64_v<version>.AppImage and its .sha256
 ./build-flatpak.sh           # -> build/flatpak-repo, not signed: for local tests
-
-# To publish the Flatpak: build it signed, then put it on GitHub Pages (asks before pushing)
-GPG_KEY=<key ID> ./build-flatpak.sh
-GPG_KEY=<key ID> ./publish-flatpak.sh
 ```
+
+### Releasing
+
+1. Set the version and date in `pyproject.toml`, `screenmark/__init__.py`, `screenmark/CHANGELOG.md` and `packaging/flatpak/io.github.poukame.Screenmark.metainfo.xml`.
+2. Build both: `./build-appimage.sh` and `GPG_KEY=<key ID> ./build-flatpak.sh`.
+3. Publish the Flatpak with `GPG_KEY=<key ID> ./publish-flatpak.sh` (it asks before pushing), and check that it installs.
+4. Create the GitHub release `v<version>`, not a draft or pre-release, with the AppImage and its `.sha256`, and the notes under exactly `## What's new`.
+
+The app announces the GitHub release as soon as it exists, so the Flatpak must already be there, and the AppImage refuses to update without the `.sha256`.
 
 ## License
 
