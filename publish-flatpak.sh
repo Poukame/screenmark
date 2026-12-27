@@ -41,7 +41,16 @@ for ref in $REFS; do
     ostree pull --commit-metadata-only check "$ref" >/dev/null ||
         fail "$REPO is not fully signed with $GPG_KEY ($ref or the summary): nothing was pushed."
 done
+# Current Flatpaks read the summary's index instead, which has a signature of its own. Without it
+# they fall back to the summary without a word, so its absence has to be checked here.
+if [ ! -f "$REPO/summary.idx" ] ||
+    [ ! -f "$REPO/summaries/$(sha256sum < "$REPO/summary.idx" | cut -d' ' -f1).idx.sig" ] ||
+    ! FLATPAK_USER_DIR=$PWD/$WORK/user flatpak --user remote-add --gpg-import="$WORK/key.gpg" \
+        check "file://$PWD/$REPO"; then
+    fail "$REPO is not fully signed with $GPG_KEY (the summary index): nothing was pushed."
+fi
 VERSION=$(ostree show "check:app/$APP_ID/x86_64/stable" | sed -n 's/^ *Screenmark \([0-9].*\)$/\1/p')
+[ -n "$VERSION" ] || fail "Could not read the version of $REPO: nothing was pushed."
 
 KEY=$(base64 -w0 "$WORK/key.gpg")
 cp -r "$REPO" "$SITE/repo"
@@ -87,8 +96,11 @@ read -r -p "Publish? Type yes to confirm: " ANSWER || ANSWER=
 [ "$ANSWER" = yes ] || fail "Nothing was pushed."
 
 # One commit without history, made with an index of its own: the checkout is not touched.
+# Not with "git add", which could change or skip files according to the user's git settings.
 export GIT_INDEX_FILE=$PWD/$WORK/index
-git --work-tree="$SITE" add --all --force .
+find "$SITE" -type f -printf '%P\n' > "$WORK/files"
+sed "s|^|$SITE/|" "$WORK/files" | git hash-object -w --no-filters --stdin-paths |
+    sed 's/^/100644 /' | paste - "$WORK/files" | git update-index --add --index-info
 COMMIT=$(git commit-tree -m "Screenmark $VERSION" "$(git write-tree)")
 git push --force --no-follow-tags origin "$COMMIT:refs/heads/gh-pages"
 echo "Published. GitHub takes a few minutes to update $URL"

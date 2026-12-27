@@ -85,8 +85,11 @@ Settings are stored in `~/.config/screenmark/settings.json`, or in
 python3 -m venv .venv && .venv/bin/pip install PyQt6 python-xlib
 .venv/bin/python -m screenmark
 ./build-appimage.sh          # -> dist/Screenmark-x86_64_v<version>.AppImage and its .sha256
-./build-flatpak.sh           # -> build/flatpak-repo, signed if GPG_KEY is set
-./publish-flatpak.sh         # puts build/flatpak-repo on GitHub Pages, after asking
+./build-flatpak.sh           # -> build/flatpak-repo, not signed: for local tests
+
+# To publish the Flatpak: build it signed, then put it on GitHub Pages (asks before pushing)
+GPG_KEY=<key ID> ./build-flatpak.sh
+GPG_KEY=<key ID> ./publish-flatpak.sh
 ```
 
 ## License
