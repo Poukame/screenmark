@@ -11,8 +11,14 @@ license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 dependencies = ["PyQt6>=6.5", "python-xlib>=0.33"]
 
+[project.optional-dependencies]
+test = ["pytest"]
+
 [project.scripts]
 screenmark = "screenmark.app:main"
 
 [tool.setuptools]
 packages = ["screenmark"]
+
+[tool.setuptools.package-data]
+screenmark = ["CHANGELOG.md"]
