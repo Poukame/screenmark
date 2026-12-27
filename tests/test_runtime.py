@@ -23,19 +23,31 @@ APPIMAGE = "/home/me/My Apps/Screenmark.AppImage"
 
 @pytest.fixture(autouse=True)
 def source(monkeypatch):
-    monkeypatch.delenv("FLATPAK_ID", raising=False)
-    monkeypatch.delenv("APPIMAGE", raising=False)
+    for name in ("FLATPAK_ID", "APPIMAGE", "APPDIR"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def put_package(monkeypatch, path):
+    """Run as if the screenmark package had been imported from `path`."""
+    monkeypatch.setattr(runtime, "PACKAGE", str(path))
 
 
 @pytest.fixture
-def appimage(monkeypatch):
+def appimage(monkeypatch, tmp_path):
+    """Packaged as an AppImage: its runtime's variables, and the package inside its folder."""
+    appdir = tmp_path / "mount"
     monkeypatch.setenv("APPIMAGE", APPIMAGE)
+    monkeypatch.setenv("APPDIR", str(appdir))
+    put_package(monkeypatch, appdir / "opt/python3.12/lib/python3.12/site-packages/screenmark")
+    return appdir
 
 
 @pytest.fixture
 def flatpak(monkeypatch):
+    """Packaged as a Flatpak."""
     monkeypatch.setenv("FLATPAK_ID", APP_ID)
     monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/7")
+    put_package(monkeypatch, "/app/lib/python3.13/site-packages/screenmark")
 
 
 def test_from_source():
@@ -64,6 +76,53 @@ def test_flatpak(flatpak, qapp):
 
 def test_flatpak_wins_over_appimage(appimage, flatpak):
     assert runtime.kind() == "flatpak"
+
+
+def assert_source():
+    assert runtime.kind() == "source"
+    assert runtime.desktop_id() == "screenmark"
+    assert runtime.server_name() == f"screenmark-{os.getuid()}"
+    assert runtime.restart_command() == [sys.executable, "-m", "screenmark"]
+    assert runtime.make_installer() is None
+    assert app.Controller._exec_line() == f"{sys.executable} -m screenmark"
+
+
+@pytest.mark.parametrize("appdir", [None, "", "/tmp/.mount_Editor"])
+def test_variables_of_the_appimage_that_started_the_terminal(monkeypatch, qapp, appdir):
+    monkeypatch.setenv("APPIMAGE", "/home/me/Editor.AppImage")
+    if appdir is not None:
+        monkeypatch.setenv("APPDIR", appdir)
+    assert_source()
+
+
+def test_variables_of_the_flatpak_that_started_the_terminal(monkeypatch, qapp):
+    monkeypatch.setenv("FLATPAK_ID", "com.example.Editor")
+    assert_source()
+
+
+def test_folders_are_compared_by_whole_names(monkeypatch, qapp, tmp_path):
+    monkeypatch.setenv("APPIMAGE", APPIMAGE)
+    monkeypatch.setenv("APPDIR", str(tmp_path / "mount"))
+    put_package(monkeypatch, tmp_path / "mount-2" / "screenmark")
+    assert_source()
+    monkeypatch.setenv("FLATPAK_ID", APP_ID)
+    put_package(monkeypatch, "/application/screenmark")
+    assert_source()
+
+
+def test_appimage_folder_reached_through_a_link(monkeypatch, tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    monkeypatch.setenv("APPIMAGE", APPIMAGE)
+    monkeypatch.setenv("APPDIR", str(tmp_path / "link"))
+    put_package(monkeypatch, tmp_path / "real" / "screenmark")
+    assert runtime.kind() == "appimage"
+
+
+def test_appimage_started_from_a_flatpak_terminal(appimage, monkeypatch):
+    monkeypatch.setenv("FLATPAK_ID", "com.example.Editor")
+    assert runtime.kind() == "appimage"
+    assert runtime.desktop_id() == "screenmark"
 
 
 # ---- the Background portal
@@ -380,3 +439,133 @@ def test_the_style_is_only_changed_in_the_flatpak(appimage, qapp):
     style = qapp.style()
     runtime.fix_style(qapp)
     assert qapp.style() is style
+
+
+# ---- the autostart entry of an older AppImage
+
+ENTRY = ("[Desktop Entry]\nType=Application\nName=Screenmark\n"
+         "Exec=/home/me/Screenmark-x86_64_v1.0.3.AppImage\nIcon=screenmark\n"
+         "X-GNOME-Autostart-enabled=false\nX-GNOME-Autostart-Delay=5\n")
+RIGHT = ENTRY.replace("Exec=/home/me/Screenmark-x86_64_v1.0.3.AppImage", f"Exec='{APPIMAGE}'")
+
+
+@pytest.fixture
+def entry(tmp_path, monkeypatch):
+    path = tmp_path / "autostart" / "screenmark.desktop"
+    monkeypatch.setattr(app, "AUTOSTART", str(path))
+    return path
+
+
+def write(path, data):
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(data.encode() if isinstance(data, str) else data)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_old_autostart_entry_is_pointed_at_this_appimage(appimage, entry, newline):
+    write(entry, ENTRY.replace("\n", newline))
+    entry.chmod(0o600)
+    app.update_autostart()
+    assert entry.read_bytes() == RIGHT.replace("\n", newline).encode()
+    assert entry.stat().st_mode & 0o777 == 0o600
+    assert os.listdir(entry.parent) == [entry.name]
+
+
+def test_linked_autostart_entry_stays_a_link(appimage, entry, tmp_path):
+    write(tmp_path / "dotfiles.desktop", ENTRY)
+    entry.parent.mkdir()
+    entry.symlink_to(tmp_path / "dotfiles.desktop")
+    app.update_autostart()
+    assert entry.is_symlink()
+    assert (tmp_path / "dotfiles.desktop").read_text() == RIGHT
+
+
+def test_absent_autostart_entry_is_not_created(appimage, entry):
+    app.update_autostart()
+    assert not entry.parent.exists()
+
+
+@pytest.mark.parametrize("content", [
+    RIGHT.encode(), b"[Desktop Entry]\nName=Screenmark\n", b"\xff\xfe\nExec=old\n",
+])
+def test_autostart_entry_left_alone(appimage, entry, content):
+    write(entry, content)
+    before = entry.stat()
+    app.update_autostart()
+    assert entry.read_bytes() == content
+    assert (entry.stat().st_ino, entry.stat().st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+
+
+def test_autostart_entry_that_cannot_be_written(appimage, entry, monkeypatch):
+    def full(*args):
+        raise OSError(28, "No space left on device")
+    write(entry, ENTRY)
+    monkeypatch.setattr(app.os, "replace", full)
+    app.update_autostart()
+    assert entry.read_text() == ENTRY
+    assert os.listdir(entry.parent) == [entry.name]
+
+
+def test_autostart_entry_that_cannot_be_read(appimage, entry):
+    entry.mkdir(parents=True)
+    app.update_autostart()
+
+
+@pytest.mark.parametrize("packaging", ["source", "flatpak"])
+def test_other_packagings_never_touch_the_entry(request, entry, packaging):
+    if packaging == "flatpak":
+        request.getfixturevalue("flatpak")
+    write(entry, ENTRY)
+    app.update_autostart()
+    assert entry.read_text() == ENTRY
+
+
+@pytest.fixture
+def start(qapp, monkeypatch):
+    """Run main() with everything around it replaced; `running` is whether a copy already runs."""
+    def start(argv, running=False):
+        nothing = lambda *args, **kwargs: None
+        fake = SimpleNamespace(exec=lambda: 0, setApplicationName=nothing, setWindowIcon=nothing,
+                               setDesktopFileName=nothing, setQuitOnLastWindowClosed=nothing)
+        socket = SimpleNamespace(connectToServer=nothing, waitForConnected=lambda ms: running,
+                                 write=nothing, waitForBytesWritten=nothing,
+                                 disconnectFromServer=nothing)
+        server = SimpleNamespace(listen=nothing, newConnection=SimpleNamespace(connect=nothing))
+        make_server = lambda: server
+        make_server.removeServer = nothing
+        monkeypatch.setattr(app, "QApplication", lambda argv: fake)
+        monkeypatch.setattr(app, "QLocalSocket", lambda: socket)
+        monkeypatch.setattr(app, "QLocalServer", make_server)
+        controller = lambda qapp: SimpleNamespace(quit=nothing, run_command=nothing)
+        controller._exec_line = app.Controller._exec_line
+        monkeypatch.setattr(app, "Controller", controller)
+        monkeypatch.setattr(app, "QSystemTrayIcon",
+                            SimpleNamespace(isSystemTrayAvailable=lambda: True))
+        monkeypatch.setattr(app, "app_icon", nothing)
+        monkeypatch.setattr(app.signal, "signal", nothing)
+        monkeypatch.setattr(app.runtime, "fix_style", nothing)
+        return app.main(["screenmark", *argv])
+    return start
+
+
+@pytest.mark.parametrize("argv, running, rewritten", [
+    ([], False, True), (["annotate"], False, True), ([], True, False),
+    (["annotate"], True, False), (["--version"], False, False), (["--help"], False, False),
+])
+def test_only_a_real_start_updates_the_entry(appimage, entry, start, argv, running, rewritten):
+    write(entry, ENTRY)
+    assert start(argv, running) == 0
+    assert entry.read_text() == (RIGHT if rewritten else ENTRY)
+
+
+# ---- a magnifier that does not answer
+
+def test_magnifier_survives_a_gsettings_timeout(schemas, monkeypatch):
+    magnifier = xutil.DesktopMagnifier()
+
+    def hang(args, **kwargs):
+        raise subprocess.TimeoutExpired(args, 3)
+    monkeypatch.setattr(xutil.subprocess, "run", hang)
+    magnifier.enable(2)
+    magnifier.set_factor(3)
+    magnifier.disable()

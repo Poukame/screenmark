@@ -1,6 +1,8 @@
 """Application controller: tray icon, global shortcuts, single instance."""
 import os
+import re
 import shlex
+import shutil
 import signal
 import sys
 from typing import Callable
@@ -30,14 +32,14 @@ TEMP_KEYS = {"size_down": "[", "size_up": "]", "zoom_out": "-", "zoom_in": "="}
 
 
 class UpdateNotifier:
-    """Announce each new version once in the tray, but never while annotating."""
+    """Announce each new version once in the tray, but never over a presentation."""
 
-    def __init__(self, settings, tray, is_annotating: Callable[[], bool],
+    def __init__(self, settings, tray, is_presenting: Callable[[], bool],
                  is_pending: Callable[[str], bool] = lambda version: True):
         self.shown_last = False      # whether the last tray message was about an update
         self._settings = settings
         self._tray = tray
-        self._is_annotating = is_annotating
+        self._is_presenting = is_presenting
         self._is_pending = is_pending    # whether a held message is still worth showing
         self._held = None
 
@@ -45,24 +47,56 @@ class UpdateNotifier:
         notified = self._settings["notified_version"]
         if version == notified or is_newer(notified, version):
             return
-        if self._is_annotating():
+        if self._is_presenting():
             self._held = version
         else:
             self._show(version)
 
-    def annotation_closed(self):
+    def presentation_ended(self):
+        """Show the held message, unless something of the presentation is still on."""
+        if not self._held or self._is_presenting():
+            return
         version, self._held = self._held, None
-        if version and self._is_pending(version):
+        if self._is_pending(version):
             self._show(version)
 
     def _show(self, version):
         self._held = None
+        if not self._tray.isSystemTrayAvailable():
+            return      # not recorded: a later check finds the version again
         self._tray.showMessage(f"Screenmark {version} is available", "Open Settings → About to update.")
         self.shown_last = True
         try:
             self._settings.set("notified_version", version)
         except OSError:
             pass   # an exception in a slot aborts the app; the version is still remembered until it quits
+
+
+def update_autostart():
+    """Point an autostart entry at this AppImage.
+
+    Up to 1.0.3 the entry holds the file name of the version that wrote it.
+    """
+    if runtime.kind() != "appimage":
+        return
+    path = os.path.realpath(AUTOSTART)      # a link stays a link
+    part = path + ".tmp"
+    try:
+        with open(path, encoding="utf-8", newline="") as fh:
+            entry = fh.read()
+        command = Controller._exec_line()
+        new = re.sub(r"(?m)^Exec=[^\r\n]*", lambda match: "Exec=" + command, entry, count=1)
+        if new == entry:
+            return
+        with open(part, "w", encoding="utf-8", newline="") as fh:
+            fh.write(new)
+        shutil.copymode(path, part)
+        os.replace(part, path)
+    except (OSError, UnicodeError):     # not worth stopping the start for
+        try:
+            os.remove(part)
+        except OSError:
+            pass
 
 
 class Controller:
@@ -87,9 +121,10 @@ class Controller:
         self.s.changed.connect(self._settings_changed)
 
         self._build_tray()
-        self.notifier = UpdateNotifier(self.s, self.tray, self.annotate.isVisible, self._update_pending)
+        self.notifier = UpdateNotifier(self.s, self.tray, self._presenting, self._update_pending)
         self.updater.update_found.connect(self.notifier.found)
-        self.annotate.closed.connect(self.notifier.annotation_closed)
+        self.annotate.closed.connect(self.notifier.presentation_ended)
+        app.aboutToQuit.connect(self.updater.cancel)    # the session manager skips quit()
         self.tray.messageClicked.connect(self._message_clicked)
         self._rebind()
         self.annotate.set_global_shortcuts(self.s["shortcuts"])
@@ -147,6 +182,11 @@ class Controller:
         release = self.updater.release
         return release is not None and release.version == version and self.updater.state != State.READY
 
+    def _presenting(self):
+        """Whether a message would show up over a presentation. Highlight alone does not count:
+        some keep it on all day. Full screen zoom is part of the zoom mode."""
+        return self.annotate.isVisible() or self.cursor.spotlight or self.cursor.zoom
+
     def _message_clicked(self):
         if self.notifier.shown_last:
             self.show_about()
@@ -200,6 +240,7 @@ class Controller:
     def _after_cursor_change(self):
         self._rebind()
         self._update_menu()
+        self.notifier.presentation_ended()
 
     def _resize_active(self, delta):
         if self.cursor.zoom and not self.s["zoom_full_screen"]:
@@ -278,6 +319,8 @@ class Controller:
                               QSystemTrayIcon.MessageIcon.Warning, 6000)
 
     def _settings_changed(self, key):
+        if key in ("check_updates", "last_update_check", "notified_version"):
+            return      # nothing on screen depends on them, and refreshing may run gsettings
         if key in ("shortcuts", "*"):
             self._rebind()
             self.annotate.set_global_shortcuts(self.s["shortcuts"])
@@ -351,6 +394,7 @@ class Controller:
         self.toast.show_message("Could not restart. Quit Screenmark and open it again.", 5000, force=True)
 
     def quit(self):
+        self.updater.cancel()       # or the partial download would stay in the user's folder
         self.hotkeys.stop()
         self.cursor.shutdown()
         self.annotate.releaseKeyboard()
@@ -391,6 +435,7 @@ def main(argv=None):
         sock.disconnectFromServer()
         return 0
 
+    update_autostart()
     QLocalServer.removeServer(SERVER_NAME)
     server = QLocalServer()
     server.listen(SERVER_NAME)

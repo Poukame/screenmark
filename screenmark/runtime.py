@@ -18,17 +18,29 @@ from .installers import AppImageInstaller, FlatpakInstaller, call_portal, is_err
 
 DESKTOP_PORTAL = "org.freedesktop.portal.Desktop"
 DESKTOP_PATH = "/org/freedesktop/portal/desktop"
+PACKAGE = os.path.dirname(__file__)
+
+
+def _is_under(folder: str) -> bool:
+    """Whether this package is installed somewhere inside `folder`."""
+    folder = os.path.realpath(folder)
+    return os.path.commonpath([os.path.realpath(PACKAGE), folder]) == folder
 
 
 def kind() -> str:
-    if os.environ.get("FLATPAK_ID"):
+    # Programs started by an AppImage or a Flatpak, a terminal for one, inherit its variables:
+    # they only count if this copy of the app really comes from the package they describe.
+    if os.environ.get("FLATPAK_ID") and _is_under("/app"):
         return "flatpak"
-    return "appimage" if os.environ.get("APPIMAGE") else "source"
+    appdir = os.environ.get("APPDIR")
+    if os.environ.get("APPIMAGE") and appdir and _is_under(appdir):
+        return "appimage"
+    return "source"
 
 
 def desktop_id() -> str:
     """Name of the app's .desktop file, without the extension."""
-    return os.environ.get("FLATPAK_ID") or "screenmark"
+    return os.environ["FLATPAK_ID"] if kind() == "flatpak" else "screenmark"
 
 
 def server_name() -> str:

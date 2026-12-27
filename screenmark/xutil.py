@@ -280,7 +280,10 @@ class DesktopMagnifier:
         return self.app_schema is not None
 
     def _gs(self, *args):
-        subprocess.run(["gsettings", *args], capture_output=True, timeout=3)
+        try:
+            subprocess.run(["gsettings", *args], capture_output=True, timeout=3)
+        except (OSError, subprocess.SubprocessError):
+            pass   # as when it fails; an exception in a slot would abort the app
 
     def enable(self, factor):
         if not self.available:
