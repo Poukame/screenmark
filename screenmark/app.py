@@ -4,7 +4,7 @@ import shlex
 import signal
 import sys
 
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import QProcess, QTimer
 from PyQt6.QtGui import QAction
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
@@ -16,6 +16,7 @@ from .icon import app_icon
 from .settings import Settings
 from .settings_dialog import SettingsDialog
 from .toast import Toast
+from .updater import Updater
 from .xutil import DesktopMagnifier, HotkeyManager, XState
 
 COMMANDS = ["annotate", "annotate-no-controls", "highlight", "spotlight", "zoom",
@@ -39,6 +40,7 @@ class Controller:
         self.annotate.message.connect(lambda m: self.toast.show_message(m))
         self.annotate.global_shortcut.connect(self.on_hotkey)
         self.settings_dialog = None
+        self.updater = Updater(self.s, runtime.make_installer())
 
         self.hotkeys = HotkeyManager()
         self.hotkeys.activated.connect(self.on_hotkey)
@@ -283,6 +285,11 @@ class Controller:
             pass   # an exception in a slot aborts the app; the setting still holds until it quits
         if self.settings_dialog:
             self.settings_dialog.show_autostart(on)
+
+    def restart(self):
+        command = runtime.restart_command()
+        QProcess.startDetached(command[0], command[1:])
+        self.quit()
 
     def quit(self):
         self.hotkeys.stop()

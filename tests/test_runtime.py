@@ -12,6 +12,7 @@ from screenmark import app, runtime, xutil
 from screenmark.installers import AppImageInstaller, FlatpakInstaller
 from screenmark.settings import Settings
 from screenmark.settings_dialog import SettingsDialog
+from screenmark.updater import Updater
 
 APP_ID = "io.github.poukame.Screenmark"
 APPIMAGE = "/home/me/My Apps/Screenmark.AppImage"
@@ -188,6 +189,7 @@ def controller(qapp, tmp_path, monkeypatch):
     controller.s = Settings()
     controller.s.restore_defaults()
     controller.settings_dialog = None
+    controller.updater = Updater(controller.s)
     return controller
 
 

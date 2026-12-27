@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDialo
                              QTabWidget, QVBoxLayout, QWidget)
 
 from . import runtime
+from .about_tab import AboutTab
 from .annotate import passthrough_key_problem
 from .settings import SHORTCUT_LABELS
 
@@ -47,11 +48,13 @@ class SettingsDialog(QDialog):
         self.setWindowTitle("Screenmark Settings")
         self.setMinimumWidth(560)
         lay = QVBoxLayout(self)
-        tabs = QTabWidget()
+        self.tabs = tabs = QTabWidget()
         tabs.addTab(self._general(), "General")
         tabs.addTab(self._annotate(), "Annotate")
         tabs.addTab(self._cursor(), "Highlight, Spotlight && Zoom")
         tabs.addTab(self._shortcuts(), "Shortcuts")
+        self.about = AboutTab(settings, controller.updater, controller.restart)
+        tabs.addTab(self.about, "About")
         lay.addWidget(tabs)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         restore = buttons.addButton("Restore Defaults", QDialogButtonBox.ButtonRole.ResetRole)
@@ -100,6 +103,9 @@ class SettingsDialog(QDialog):
         h.addWidget(sl)
         h.addWidget(lbl)
         return row
+
+    def show_about(self):
+        self.tabs.setCurrentWidget(self.about)
 
     # tabs ----------------------------------------------------------------
     def _general(self):
