@@ -34,17 +34,20 @@ RELEASE=$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' "$METAINFO" | head -1
 
 rm -rf "$APP_DIR" "$REPO"
 mkdir -p build
+# Whatever goes wrong from here, leave no repository that looks ready to publish.
+trap 'rm -rf "$REPO"; echo "Failed: no repository was left in $REPO." >&2' EXIT
+
 # rofiles-fuse, which only protects the cache, cannot start in the Builder's sandbox on every system.
 flatpak run org.flatpak.Builder --user --disable-rofiles-fuse --default-branch="$BRANCH" \
-    --subject="Screenmark $VERSION" --repo="$REPO" "$APP_DIR" "$MANIFEST"
+    "$APP_DIR" "$MANIFEST"
 
-# Sign here, not in the Builder: its sandbox cannot see the key.
-if [ -n "$GPG_KEY" ]; then
-    flatpak build-sign --gpg-sign="$GPG_KEY" "$REPO" "$APP_ID" "$BRANCH"
-fi
-flatpak build-update-repo --title=Screenmark --default-branch="$BRANCH" \
-    ${GPG_KEY:+--gpg-sign="$GPG_KEY"} "$REPO"
+# Export here, not in the Builder: its sandbox cannot see the key, and the app list (appstream)
+# it adds to the repository would stay unsigned, as Flatpak only signs a list it creates.
+SIGN=(${GPG_KEY:+"--gpg-sign=$GPG_KEY"})
+flatpak build-export "${SIGN[@]}" --subject="Screenmark $VERSION" "$REPO" "$APP_DIR" "$BRANCH"
+flatpak build-update-repo "${SIGN[@]}" --title=Screenmark --default-branch="$BRANCH" "$REPO"
 
 SIZE_MB=$(($(du -sb "$REPO" | cut -f1) / 1000000))
 [ "$SIZE_MB" -le "$MAX_MB" ] || fail "$REPO takes $SIZE_MB MB, more than $MAX_MB MB."
+trap - EXIT
 echo "Screenmark $VERSION: $REPO, $SIZE_MB MB, $([ -n "$GPG_KEY" ] && echo signed || echo "not signed")"
