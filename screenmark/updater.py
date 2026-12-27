@@ -48,21 +48,32 @@ class State:
     INSTALL_FAILED = "install_failed"
 
 
+def _field(info: dict, key: str, kind: type, default):
+    """info[key], or `default` if there is none; raises if it is of another type."""
+    value = info.get(key, default)
+    if type(value) is not kind:
+        raise TypeError(f"{key} is not of type {kind.__name__}")
+    return value
+
+
 def parse_release(data: bytes) -> Release:
-    """The release described by the API's answer; raises if the answer is not one."""
+    """The release described by the API's answer; raises if the answer is not one.
+
+    Types are checked here: a wrong one would abort the app later, in a slot.
+    """
     info = json.loads(data)
     tag = info["tag_name"]
-    assets = {asset["name"]: asset for asset in info.get("assets") or []}
+    assets = {_field(asset, "name", str, ""): asset for asset in info.get("assets") or []}
     name = next((n for n in assets if fnmatch.fnmatchcase(n, APPIMAGE_PATTERN)), "")
     appimage, checksum = assets.get(name, {}), assets.get(name + ".sha256", {})
     return Release(
         version=tag.removeprefix("v"),
-        notes=whats_new(info.get("body") or ""),
-        page_url=info.get("html_url") or "",
-        asset_url=appimage.get("browser_download_url", ""),
+        notes=whats_new(info.get("body") or ""),     # null when the release has none
+        page_url=_field(info, "html_url", str, ""),
+        asset_url=_field(appimage, "browser_download_url", str, ""),
         asset_name=name,
-        asset_size=appimage.get("size", 0),
-        sha_url=checksum.get("browser_download_url", ""),
+        asset_size=_field(appimage, "size", int, 0),
+        sha_url=_field(checksum, "browser_download_url", str, ""),
     )
 
 
@@ -92,6 +103,7 @@ class Updater(QObject):
         self.progress = 0
         self.error = ""
         self._api_url = api_url
+        self._retrying = False      # whether to install once the running check ends
         self._network = QNetworkAccessManager(self)
         self._timer = QTimer(self)
         self._timer.setInterval(TIMER_MS)
@@ -124,16 +136,26 @@ class Updater(QObject):
     def install(self):
         if not self._installer or self.state not in (State.AVAILABLE, State.INSTALL_FAILED):
             return
-        self.error = ""
-        self.progress = 0
-        self._set_state(State.DOWNLOADING)
-        self._installer.start(self.release)
+        if self.state == State.AVAILABLE:
+            self._download()
+            return
+        # The failure may come from what is known of the release, whose files can be replaced
+        # on GitHub: ask again, or trying again could fail for ever.
+        self._retrying = True
+        self.check()
 
     def cancel(self):
+        self._retrying = False
         if self.state != State.DOWNLOADING:
             return
         self._set_state(State.AVAILABLE)   # first, so what cancelling emits is ignored
         self._installer.cancel()
+
+    def _download(self):
+        self.error = ""
+        self.progress = 0
+        self._set_state(State.DOWNLOADING)
+        self._installer.start(self.release)
 
     def _set_state(self, state):
         self.state = state
@@ -141,12 +163,16 @@ class Updater(QObject):
 
     def _on_checked(self, reply):
         reply.deleteLater()
+        retrying, self._retrying = self._retrying, False
         try:
             if reply.error() != QNetworkReply.NetworkError.NoError:
                 raise OSError(reply.errorString())
             release = parse_release(bytes(reply.readAll()))
             newer = is_newer(release.version, self.current)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            if retrying:
+                self._download()    # the installer then gives a real reason if it fails
+                return
             # A network drop must not hide an update that is already known.
             self._set_state(State.AVAILABLE if self.release else State.CHECK_FAILED)
             return
@@ -155,8 +181,12 @@ class Updater(QObject):
         except OSError:
             pass   # an exception in a slot aborts the app; losing the date only means an earlier check
         self.release = release if newer else None
-        self._set_state(State.AVAILABLE if newer else State.CURRENT)
-        if newer:
+        if not newer:
+            self._set_state(State.CURRENT)
+        elif retrying:
+            self._download()        # nothing to announce: the user asked for this update
+        else:
+            self._set_state(State.AVAILABLE)
             self.update_found.emit(release.version)
 
     def _on_progress(self, percent):

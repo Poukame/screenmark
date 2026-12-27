@@ -249,7 +249,8 @@ def test_install_relays_installer(updater):
     installer.failed.emit("x")
     assert (updater.state, updater.error) == (State.INSTALL_FAILED, "x")
 
-    updater.install()  # "Try again"
+    updater.install()  # "Try again", which first asks the API again
+    wait(updater)
     assert (updater.state, updater.progress, updater.error) == (State.DOWNLOADING, 0, "")
     updater.cancel()
     assert updater.state == State.AVAILABLE
@@ -325,3 +326,106 @@ def test_unwritable_settings_do_not_stop_a_check(updater, api, settings, monkeyp
     assert updater.state == state
     assert (updater.release is not None) == bool(found)
     assert seen == found
+
+
+# ---- "Try again" after a failed install
+
+APPIMAGE = "Screenmark-x86_64_v1.1.0.AppImage"
+
+
+def assets(size):
+    return [asset(APPIMAGE, size), asset(APPIMAGE + ".sha256")]
+
+
+@pytest.fixture
+def failed(updater, api):
+    """The updater after a download of 1.1.0 failed."""
+    api.serve(release("1.1.0", assets(1)))
+    check(updater)
+    updater.install()
+    updater._installer.failed.emit("x")
+    return updater
+
+
+def test_try_again_installs_what_the_api_now_says(failed, api):
+    api.serve(release("1.1.0", assets(2)))      # the files were replaced on GitHub
+    failed.install()
+    assert failed.state == State.CHECKING
+    wait(failed)
+    assert (failed.state, failed.error) == (State.DOWNLOADING, "")
+    assert [r.asset_size for r in failed._installer.started] == [1, 2]
+
+
+def test_try_again_installs_a_newer_release_without_announcing_it(failed, api):
+    found = []
+    failed.update_found.connect(found.append)
+    api.serve(release("1.2.0"))
+    failed.install()
+    wait(failed)
+    assert failed.state == State.DOWNLOADING
+    assert failed._installer.started[-1].version == "1.2.0"
+    assert found == []
+
+
+def test_try_again_without_an_api_installs_the_known_release(failed, api):
+    api.serve("", 403)
+    failed.install()
+    wait(failed)
+    assert failed.state == State.DOWNLOADING
+    assert [r.asset_size for r in failed._installer.started] == [1, 1]
+    failed._installer.failed.emit("the real reason")
+    assert (failed.state, failed.error) == (State.INSTALL_FAILED, "the real reason")
+
+
+def test_try_again_with_nothing_newer_left(failed, api):
+    api.serve(release("1.0.3"))
+    failed.install()
+    wait(failed)
+    assert (failed.state, failed.release) == (State.CURRENT, None)
+    assert len(failed._installer.started) == 1
+
+
+def test_one_download_whatever_happens_during_the_query(failed, api, settings):
+    settings.set("last_update_check", 1)
+    failed.install()
+    failed.install()
+    failed.check_if_due()       # the timer
+    failed.check()
+    wait(failed)
+    spin(100)
+    assert len(api.requests) == 2
+    assert len(failed._installer.started) == 2
+
+
+def test_cancel_during_the_query_stops_the_download(failed, api):
+    failed.install()
+    failed.cancel()
+    wait(failed)
+    assert failed.state == State.AVAILABLE
+    assert len(failed._installer.started) == 1
+    check(failed)                               # a later check does not install either
+    assert failed.state == State.AVAILABLE
+
+
+# ---- an answer with a field of the wrong type
+
+@pytest.mark.parametrize("change", [
+    {"tag_name": 110}, {"body": ["x"]}, {"body": 1}, {"html_url": None}, {"html_url": ["x"]},
+    {"assets": [asset(APPIMAGE, "10")]}, {"assets": [asset(APPIMAGE, None)]},
+    {"assets": [asset(APPIMAGE, 1.5)]},
+    {"assets": [{**asset(APPIMAGE), "browser_download_url": None}]},
+    {"assets": [{**asset(APPIMAGE), "browser_download_url": ["x"]}]},
+    {"assets": [asset(APPIMAGE), {**asset(APPIMAGE + ".sha256"), "browser_download_url": 1}]},
+    {"assets": [{**asset(APPIMAGE), "name": None}]},
+    {"assets": [{**asset(APPIMAGE), "name": [APPIMAGE]}]},
+])
+def test_field_of_the_wrong_type_fails_the_check(updater, api, change):
+    api.serve({**release("1.1.0"), **change})
+    check(updater)
+    assert (updater.state, updater.release) == (State.CHECK_FAILED, None)
+
+
+def test_release_without_a_body(updater, api):
+    api.serve({**release("1.1.0"), "body": None})       # GitHub's answer for an empty one
+    check(updater)
+    assert (updater.state, updater.release.notes) == (State.AVAILABLE, "")
