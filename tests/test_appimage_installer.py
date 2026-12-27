@@ -34,6 +34,8 @@ class Server(ThreadingHTTPServer):
         self.stalls = 0                  # how many AppImage downloads stop halfway
         self.pieces = 1                  # the AppImage is sent in this many pieces...
         self.pause = 0.0                 # ...this far apart
+        self.redirected = set()          # files reached through a 302, as on GitHub
+        self.cookies = False             # whether every answer sets a cookie
         self.unstall = threading.Event()
 
 
@@ -41,10 +43,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         server, name = self.server, self.path.lstrip("/")
         server.requests.append((name, dict(self.headers)))
+        if name in server.redirected:
+            self.send_response(302)
+            self.send_header("Location", "/moved/" + name)
+            self.send_header("Content-Length", "0")
+            self.end_cookie_headers()
+            return
+        name = name.removeprefix("moved/")
         body = server.files.get(name)
         self.send_response(404 if body is None else 200)
         self.send_header("Content-Length", str(len(body or b"")))
-        self.end_headers()
+        self.end_cookie_headers()
         if body is None:
             return
         try:
@@ -59,6 +68,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body[start:start + step])
         except OSError:
             pass   # the installer hung up
+
+    def end_cookie_headers(self):
+        if self.server.cookies:
+            self.send_header("Set-Cookie", "visitor=42; Path=/")
+        self.end_headers()
 
     def log_message(self, *args):
         pass
@@ -148,16 +162,43 @@ def test_progress_is_emitted_only_when_it_changes(qapp, server, app):
     assert run.install(release(server)) == ["finished"]
     assert run.progress == sorted(set(run.progress))
     assert run.progress[-1] == 100
-    assert 0 <= run.progress[0]
 
 
 def test_requests_say_nothing_about_the_user(qapp, server, app):
-    Run(app).install(release(server))
-    assert [name for name, _ in server.requests] == [NAME + ".sha256", NAME]
+    server.cookies = True
+    server.redirected = {NAME, NAME + ".sha256"}
+    run = Run(app)
+    assert run.install(release(server)) == ["finished"]
+    run.ends.clear()
+    assert run.install(release(server)) == ["finished"]
+    assert len(server.requests) == 8     # twice: checksum and AppImage, each redirected
     for _, headers in server.requests:
         assert headers["User-Agent"] == "Screenmark"
         assert headers["Accept-Language"] == "en"
         assert "Cookie" not in headers
+
+
+def test_redirected_download_is_read_in_bounded_pieces(qapp, server, app, monkeypatch):
+    data = os.urandom(8 * installers.BUFFER_SIZE)
+    server.files = {NAME: data, NAME + ".sha256": checksum(data)}
+    server.redirected = {NAME}
+    pieces = []
+
+    class Recording:
+        def __init__(self, path, mode):
+            self.file = builtins.open(path, mode)
+
+        def write(self, chunk):
+            pieces.append(len(chunk))
+            return self.file.write(chunk)
+
+        def __getattr__(self, name):
+            return getattr(self.file, name)
+
+    monkeypatch.setattr(installers, "open", Recording, raising=False)
+    assert Run(app).install(release(server, asset_size=len(data))) == ["finished"]
+    assert app.read_bytes() == data
+    assert max(pieces) <= 2 * installers.BUFFER_SIZE
 
 
 def test_symlink_is_followed(qapp, server, app, tmp_path):

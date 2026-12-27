@@ -17,6 +17,7 @@ class Api(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server_port}/latest"
         self.requests = []
+        self.cookies = False             # whether every answer sets a cookie
         self.serve(release("1.1.0"))
 
     def serve(self, body, status=200):
@@ -28,6 +29,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.server.requests.append(dict(self.headers))
         self.send_response(self.server.status)
+        if self.server.cookies:
+            self.send_header("Set-Cookie", "visitor=42; Path=/")
         self.end_headers()
         self.wfile.write(self.server.body.encode())
 
@@ -178,11 +181,14 @@ def test_successful_check_is_dated(updater, settings):
 
 
 def test_request_says_nothing_about_the_user(updater, api):
+    api.cookies = True
     check(updater)
-    headers = api.requests[0]
-    assert headers["User-Agent"] == "Screenmark"
-    assert headers["Accept-Language"] == "en"  # Qt would otherwise send the system's languages
-    assert "Cookie" not in headers
+    check(updater)
+    assert len(api.requests) == 2
+    for headers in api.requests:
+        assert headers["User-Agent"] == "Screenmark"
+        assert headers["Accept-Language"] == "en"  # Qt would otherwise send the system's languages
+        assert "Cookie" not in headers
 
 
 def test_check_ignored_while_checking(updater, api):

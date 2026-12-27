@@ -72,6 +72,10 @@ def new_request(url: str, timeout: int) -> QNetworkRequest:
     request.setRawHeader(b"User-Agent", b"Screenmark")
     request.setRawHeader(b"Accept-Language", b"en")   # Qt would send the user's languages
     request.setTransferTimeout(timeout)
+    # Neither keep nor send cookies: they would follow the user from one request to the next.
+    manual = QNetworkRequest.LoadControl.Manual
+    request.setAttribute(QNetworkRequest.Attribute.CookieLoadControlAttribute, manual)
+    request.setAttribute(QNetworkRequest.Attribute.CookieSaveControlAttribute, manual)
     return request
 
 

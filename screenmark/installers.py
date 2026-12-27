@@ -96,8 +96,16 @@ class AppImageInstaller(QObject):
             return
         run.reply = self._network.get(new_request(run.release.asset_url, TIMEOUT_MS))
         run.reply.setReadBufferSize(BUFFER_SIZE)
+        run.reply.metaDataChanged.connect(lambda reply=run.reply: self._limit_buffer(reply))
         run.reply.readyRead.connect(lambda: self._on_data(run))
         run.reply.finished.connect(lambda: self._on_downloaded(run))
+
+    @staticmethod
+    def _limit_buffer(reply):
+        # Qt forgets the limit when it follows a redirect, as GitHub downloads do, and ignores
+        # a size it believes is already set: hence the change to 0 first.
+        reply.setReadBufferSize(0)
+        reply.setReadBufferSize(BUFFER_SIZE)
 
     def _on_data(self, run):
         if run is not self._run:
