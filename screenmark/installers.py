@@ -15,7 +15,7 @@ import uuid
 
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import (QDBusConnection, QDBusMessage, QDBusPendingCall, QDBusPendingCallWatcher,
-                          QDBusPendingReply)
+                          QDBusPendingReply, QDBusServiceWatcher)
 from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkReply
 
 from .updater import Release, new_request
@@ -30,6 +30,7 @@ DAMAGED = "The download was damaged. Try again."
 NOT_IN_REPOSITORY = "The update is not in the Flatpak repository yet. Try again later."
 NEW_PERMISSIONS = ("This version needs new permissions. "
                    "Run: flatpak update io.github.poukame.Screenmark")
+INTERRUPTED = "The update was interrupted. Try again."
 UPDATE_FAILED = "The update failed. Try again later."
 NO_BUS = "Screenmark is not connected to the session bus."
 
@@ -38,6 +39,7 @@ FLATPAK_PATH = "/org/freedesktop/portal/Flatpak"
 UPDATE_MONITOR = "org.freedesktop.portal.Flatpak.UpdateMonitor"
 RUNNING, EMPTY, DONE, FAILED = range(4)     # "status" of the monitor's Progress signal
 NOT_SUPPORTED = "org.freedesktop.DBus.Error.NotSupported"
+UPDATED_MARKER = "/app/.updated"    # Flatpak creates it once a newer version is installed
 NO_TIMEOUT = 0x7FFFFFFF         # what D-Bus takes as no limit, instead of 25 seconds
 
 
@@ -223,10 +225,17 @@ class _PortalUpdate(QObject):
         super().__init__(installer)
         self.installer = installer
         self.monitor = ""           # object path, once the portal has given it
+        watcher = QDBusServiceWatcher(FLATPAK_PORTAL, QDBusConnection.sessionBus(),
+                                      QDBusServiceWatcher.WatchModeFlag.WatchForOwnerChange, self)
+        watcher.serviceOwnerChanged.connect(self.on_owner_changed)
 
     @pyqtSlot(QDBusMessage)
     def on_signal(self, message):
         self.installer._on_signal(self, message)
+
+    def on_owner_changed(self, _service, old, _new):
+        if old:                     # not when the portal is only starting
+            self.installer._on_portal_gone(self)
 
 
 class FlatpakInstaller(QObject):
@@ -236,8 +245,9 @@ class FlatpakInstaller(QObject):
     finished = pyqtSignal()
     failed = pyqtSignal(str)
 
-    def __init__(self):
+    def __init__(self, updated_marker=UPDATED_MARKER):
         super().__init__()
+        self._updated_marker = updated_marker
         self._run: _PortalUpdate | None = None   # callbacks of any other run are ignored
 
     def start(self, release: Release):
@@ -286,6 +296,10 @@ class FlatpakInstaller(QObject):
             arguments = message.arguments()
             self.on_progress(arguments[0] if arguments else None)
 
+    def _on_portal_gone(self, run):
+        if run is self._run:
+            self._fail(INTERRUPTED)
+
     def on_progress(self, info: dict):
         """Handle the content of a Progress signal, which may be anything."""
         if not isinstance(info, dict):
@@ -293,7 +307,8 @@ class FlatpakInstaller(QObject):
         status, error, reason = (info.get(key) for key in ("status", "error", "error_message"))
         if status == RUNNING:
             self._on_running(info)
-        elif status == DONE:
+        elif status == DONE or (status == EMPTY and os.path.exists(self._updated_marker)):
+            # Empty with the marker: something else, like the update manager, installed it first.
             self.cancel()           # nothing left to cancel: this only releases the monitor
             self.finished.emit()
         elif status == EMPTY:

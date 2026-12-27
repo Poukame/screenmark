@@ -1,7 +1,7 @@
 import pytest
 from PyQt6.QtDBus import QDBusConnection
 
-from portals import FlatpakPortal, spin, wait
+from portals import FLATPAK, FlatpakPortal, spin, wait
 from screenmark import installers
 from screenmark.installers import FlatpakInstaller
 from screenmark.updater import Release
@@ -10,6 +10,7 @@ RELEASE = Release("1.1.0", "", "", "", "", 0, "")
 NOT_THERE_YET = "The update is not in the Flatpak repository yet. Try again later."
 NEW_PERMISSIONS = ("This version needs new permissions. "
                    "Run: flatpak update io.github.poukame.Screenmark")
+INTERRUPTED = "The update was interrupted. Try again."
 FAILED = "The update failed. Try again later."
 NOT_SUPPORTED = "org.freedesktop.DBus.Error.NotSupported"
 OTHER_ERROR = "org.freedesktop.DBus.Error.Failed"
@@ -19,8 +20,8 @@ ONE, TWO = "/monitor/one", "/monitor/two"
 class Run:
     """An installer and everything it has emitted."""
 
-    def __init__(self):
-        self.installer = FlatpakInstaller()
+    def __init__(self, marker):
+        self.installer = FlatpakInstaller(updated_marker=str(marker))
         self.events = []
         self.installer.progress.connect(self.events.append)
         self.installer.finished.connect(lambda: self.events.append("finished"))
@@ -28,8 +29,14 @@ class Run:
 
 
 @pytest.fixture
-def run(qapp):
-    return Run()
+def marker(tmp_path):
+    """The file Flatpak creates once a newer version is installed; absent by default."""
+    return tmp_path / ".updated"
+
+
+@pytest.fixture
+def run(qapp, marker):
+    return Run(marker)
 
 
 @pytest.fixture
@@ -79,6 +86,16 @@ def test_running_without_operations_is_not_a_failure(run, info):
 def test_end(run, info, event):
     run.installer.on_progress(info)
     assert run.events == [event]
+
+
+def test_already_updated_by_something_else(run, marker):
+    marker.touch()
+    run.installer.on_progress({"status": 1})
+    assert run.events == ["finished"]
+
+
+def test_marker_path_in_the_sandbox(qapp):
+    assert FlatpakInstaller()._updated_marker == "/app/.updated"
 
 
 @pytest.mark.parametrize("info", [
@@ -157,6 +174,58 @@ def test_no_bus(run, monkeypatch):
     run.installer.start(RELEASE)
     wait(lambda: run.events)
     assert run.events == [("failed", "Screenmark is not connected to the session bus.")]
+
+
+# ---- the portal goes away
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_portal_leaves_during_the_update(run, portal, portal_bus, answered):
+    update = begin(run, portal, ONE)
+    if answered:
+        portal.reply(update)
+    portal_bus.unregisterService(FLATPAK)
+    wait(lambda: run.events)
+    spin(50)
+    assert run.events == [("failed", INTERRUPTED)]
+
+
+def test_portal_leaves_before_giving_a_monitor(run, portal, portal_bus):
+    run.installer.start(RELEASE)
+    wait(lambda: portal.named("Create"))
+    portal_bus.unregisterService(FLATPAK)
+    wait(lambda: run.events)
+    assert run.events == [("failed", INTERRUPTED)]
+
+
+def test_portal_starting_is_not_an_interruption(run, portal, portal_bus):
+    begin(run, portal, ONE)
+    portal_bus.unregisterService(FLATPAK)
+    wait(lambda: run.events)
+    run.events.clear()
+    run.installer.start(RELEASE)            # fails: nobody has the name
+    wait(lambda: run.events)
+    assert run.events != [("failed", INTERRUPTED)]
+    run.events.clear()
+    portal_bus.registerService(FLATPAK)
+    begin(run, portal, TWO)
+    spin(50)
+    assert run.events == []
+
+
+@pytest.mark.parametrize("info, event", [
+    (None, None), ({"status": 2}, "finished"),
+    ({"status": 3, "error_message": "Broken"}, ("failed", "Broken")),
+])
+def test_portal_leaving_after_the_end_is_silent(run, portal, portal_bus, info, event):
+    begin(run, portal, ONE)
+    if info:
+        portal.progress(ONE, info)
+        wait(lambda: run.events)
+    else:
+        run.installer.cancel()
+    portal_bus.unregisterService(FLATPAK)
+    spin(50)
+    assert run.events == ([event] if event else [])
 
 
 # ---- cancelling

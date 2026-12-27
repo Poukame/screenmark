@@ -61,6 +61,7 @@ class _BackgroundRequest(QObject):
 
     def __init__(self, on: bool, done: Callable[[bool], None]):
         super().__init__(QCoreApplication.instance())
+        self._on = on
         self._done = done
         bus = QDBusConnection.sessionBus()
         token = "screenmark_" + uuid.uuid4().hex
@@ -74,13 +75,15 @@ class _BackgroundRequest(QObject):
                    "reason": "Start Screenmark when you log in"}
         call_portal(self, DESKTOP_PORTAL, DESKTOP_PATH, "org.freedesktop.portal.Background",
                     "RequestBackground", ["", options],
-                    lambda reply: is_error(reply) and self._finish(False))
+                    lambda reply: is_error(reply) and self._finish(not on))
 
     @pyqtSlot(QDBusMessage)
     def _on_response(self, message):
         arguments = message.arguments()
         code, results = arguments if len(arguments) == 2 else (None, None)
-        self._finish(code == 0 and isinstance(results, dict) and results.get("autostart") is True)
+        enabled = results.get("autostart") if code == 0 and isinstance(results, dict) else None
+        # Without a valid answer nothing has changed.
+        self._finish(enabled if isinstance(enabled, bool) else not self._on)
 
     def _finish(self, enabled):
         done, self._done = self._done, None
@@ -92,6 +95,7 @@ class _BackgroundRequest(QObject):
 def request_autostart(on: bool, done: Callable[[bool], None]):
     """Ask the desktop to start the Flatpak at login, or to stop doing so.
 
-    `done` receives whether it will be started; False as well if the request failed.
+    `done` receives whether it will be started. A request that fails changes nothing, so it is
+    then the opposite of `on`.
     """
     _BackgroundRequest(on, done)

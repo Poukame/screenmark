@@ -121,31 +121,42 @@ def test_types_on_the_wire(background):
     assert 'string "commandline" variant array [ string "screenmark" ]' in text
 
 
+@pytest.mark.parametrize("on", [True, False])
 @pytest.mark.parametrize("values", [
-    (1, {}), (2, {"autostart": True}), (0, {"autostart": False}), (0, {}), (0,), (),
+    (1, {}), (1, {"autostart": False}), (2, {"autostart": True}), (0, {}), (0,), (),
     (0, "text"), ("0", {"autostart": True}), (0, {"autostart": "yes"}),
 ])
-def test_refused_or_unusable_answer(background, values):
-    call, answers = ask(background)
+def test_failed_request_changes_nothing(background, values, on):
+    call, answers = ask(background, on)
     background.respond(call, *values)
     wait(lambda: answers)
-    assert answers == [False]
+    assert answers == [not on]
 
 
-def test_portal_error(background):
-    call, answers = ask(background)
+@pytest.mark.parametrize("on", [True, False])
+def test_desktop_decides_otherwise(background, on):
+    call, answers = ask(background, on)
+    background.respond(call, 0, {"autostart": not on})
+    wait(lambda: answers)
+    assert answers == [not on]
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_portal_error(background, on):
+    call, answers = ask(background, on)
     background.refuse(call[2], "org.freedesktop.DBus.Error.Failed", "Broken")
-    background.respond(call, 0, {"autostart": True})
+    background.respond(call, 0, {"autostart": on})
     wait(lambda: answers)
     spin(50)
-    assert answers == [False]
+    assert answers == [not on]
 
 
-def test_no_portal(portal_bus):
+@pytest.mark.parametrize("on", [True, False])
+def test_no_portal(portal_bus, on):
     answers = []
-    runtime.request_autostart(True, answers.append)
+    runtime.request_autostart(on, answers.append)
     wait(lambda: answers)
-    assert answers == [False]
+    assert answers == [not on]
 
 
 # ---- the "Start Screenmark when you log in" box
@@ -232,6 +243,30 @@ def test_restore_defaults_turns_autostart_off_in_the_flatpak(flatpak, requests, 
     dialog._restore()
     assert [on for on, _ in requests] == [False]
     assert not controller.autostart_enabled()
+
+
+def test_turning_off_failed_ticks_the_box_again(flatpak, requests, controller, dialog):
+    controller.s.set("start_at_login", True)
+    dialog.show_autostart(True)
+    dialog.login.setChecked(False)
+    requests[0][1](True)
+    assert dialog.login.isChecked()
+    assert controller.autostart_enabled()
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("at_once", [True, False])
+def test_restore_defaults_keeps_the_setting_when_turning_off_failed(
+        flatpak, requests, controller, dialog, monkeypatch, at_once):
+    if at_once:
+        monkeypatch.setattr(runtime, "request_autostart", lambda on, done: done(True))
+    controller.s.set("start_at_login", True)
+    dialog.show_autostart(True)
+    dialog._restore()
+    if not at_once:
+        requests[0][1](True)
+    assert controller.autostart_enabled()
+    assert Settings()["start_at_login"] is True      # saved too
 
 
 def test_restore_defaults_asks_nothing_when_autostart_is_off(flatpak, requests, dialog):

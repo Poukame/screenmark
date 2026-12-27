@@ -265,7 +265,8 @@ class SettingsDialog(QDialog):
         if QMessageBox.question(self, "Restore Defaults",
                                 "Reset all settings and shortcuts to their defaults?") \
                 == QMessageBox.StandardButton.Yes:
-            if runtime.kind() == "flatpak":
-                self.login.setChecked(False)    # the desktop must be asked, not only the setting reset
             self.s.restore_defaults()
+            if runtime.kind() == "flatpak":
+                # The desktop must be asked too. After the reset, since a refusal sets it back.
+                self.login.setChecked(False)
             self.close()
