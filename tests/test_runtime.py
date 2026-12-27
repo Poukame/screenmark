@@ -2,6 +2,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 
 import pytest
 from PyQt6.QtWidgets import QMessageBox
@@ -100,20 +101,24 @@ def test_types_on_the_wire(background):
     monitor = subprocess.Popen(
         ["dbus-monitor", "--address", os.environ["DBUS_SESSION_BUS_ADDRESS"],
          "member='RequestBackground'"], stdout=subprocess.PIPE, text=True)
+    deadline = threading.Timer(5, monitor.kill)     # which ends its output, and the reading
+    deadline.start()
 
     def read_until(text):
         lines = []
         for line in monitor.stdout:
             lines.append(line)
             if text in line:
-                break
-        return "".join(lines)
+                return "".join(lines)
+        pytest.fail(f"dbus-monitor stopped, or 5 seconds passed, without showing {text!r}")
+
     try:
         read_until("NameLost")      # from there on it is monitoring
         ask(background)
         output = read_until("Start Screenmark")
     finally:
-        monitor.terminate()
+        deadline.cancel()
+        monitor.kill()
         monitor.wait()
         monitor.stdout.close()
     text = " ".join(output.split())

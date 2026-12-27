@@ -197,19 +197,18 @@ def test_portal_leaves_before_giving_a_monitor(run, portal, portal_bus):
     assert run.events == [("failed", INTERRUPTED)]
 
 
-def test_portal_starting_is_not_an_interruption(run, portal, portal_bus):
+def test_portal_starting_is_not_an_interruption(run, portal):
     begin(run, portal, ONE)
-    portal_bus.unregisterService(FLATPAK)
-    wait(lambda: run.events)
-    run.events.clear()
-    run.installer.start(RELEASE)            # fails: nobody has the name
-    wait(lambda: run.events)
-    assert run.events != [("failed", INTERRUPTED)]
-    run.events.clear()
-    portal_bus.registerService(FLATPAK)
-    begin(run, portal, TWO)
+    run.installer._run.on_owner_changed(FLATPAK, "", ":1.99")
     spin(50)
     assert run.events == []
+
+
+def test_portal_replaced_by_a_new_process(run, portal):
+    begin(run, portal, ONE)
+    run.installer._run.on_owner_changed(FLATPAK, ":1.98", ":1.99")
+    spin(50)
+    assert run.events == [("failed", INTERRUPTED)]
 
 
 @pytest.mark.parametrize("info, event", [
