@@ -15,6 +15,9 @@ DEFAULTS = {
     "show_tray_icon": True,
     "show_messages": False,                  # on-screen messages (tool name, line weight…)
     "screenshot_dir": os.path.join(os.path.expanduser("~/Pictures"), "Screenmark"),
+    "check_updates": True,
+    "last_update_check": 0,                  # time of the last successful check, epoch seconds
+    "notified_version": "",                  # newest version a notification was shown for
 
     # Annotate
     "annotate_line_weight": 4,
