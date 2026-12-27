@@ -9,8 +9,10 @@ import sys
 import uuid
 from typing import Callable
 
-from PyQt6.QtCore import QCoreApplication, QMetaType, QObject, pyqtSlot
+from PyQt6.QtCore import QCoreApplication, QMetaType, QObject, Qt, pyqtSlot
 from PyQt6.QtDBus import QDBusArgument, QDBusConnection, QDBusMessage
+from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtWidgets import QApplication, QProxyStyle, QStyle, QStyleOptionButton
 
 from .installers import AppImageInstaller, FlatpakInstaller, call_portal, is_error
 
@@ -54,6 +56,37 @@ def make_installer() -> QObject | None:
     if kind() == "appimage":
         return AppImageInstaller(os.environ["APPIMAGE"])
     return None
+
+
+class _CheckBoxStyle(QProxyStyle):
+    """Fusion, with check box outlines that suit the palette.
+
+    Fusion makes them light or dark according to the desktop's colour scheme preference. In the
+    Flatpak it comes from the portal and may contradict the palette, which comes from the GTK
+    theme: Mint can prefer dark with a light theme, and the outlines all but disappear.
+    """
+
+    def __init__(self):
+        super().__init__("fusion")
+
+    def drawPrimitive(self, element, option, painter, widget=None):
+        if element == QStyle.PrimitiveElement.PE_IndicatorCheckBox:
+            window = option.palette.window().color()
+            dark = window.lightness() < option.palette.windowText().color().lightness()
+            prefers_dark = QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+            if dark != prefers_dark:
+                # Fusion draws the outline from the window colour, 2.4 times lighter if dark is
+                # preferred and 1.1 times if not. Change that colour by the ratio of the two.
+                option = QStyleOptionButton(option)
+                option.palette.setColor(option.palette.ColorRole.Window,
+                                        window.lighter(218) if dark else window.darker(218))
+        super().drawPrimitive(element, option, painter, widget)
+
+
+def fix_style(app: QApplication):
+    """Keep check boxes visible in the Flatpak, whatever the desktop's colour settings."""
+    if kind() == "flatpak" and app.style().objectName() == "fusion":
+        app.setStyle(_CheckBoxStyle())
 
 
 class _BackgroundRequest(QObject):

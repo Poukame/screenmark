@@ -380,6 +380,7 @@ def main(argv=None):
     app.setDesktopFileName(runtime.desktop_id())
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(app_icon())
+    runtime.fix_style(app)
 
     # single instance: forward the command to the running copy
     sock = QLocalSocket()

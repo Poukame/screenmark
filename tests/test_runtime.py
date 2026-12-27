@@ -3,9 +3,12 @@ import shutil
 import subprocess
 import sys
 import threading
+from types import SimpleNamespace
 
 import pytest
-from PyQt6.QtWidgets import QMessageBox
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor, QPalette
+from PyQt6.QtWidgets import QCheckBox, QMessageBox
 
 from portals import BackgroundPortal, spin, wait
 from screenmark import app, runtime, xutil
@@ -328,3 +331,52 @@ def test_magnifier_in_the_flatpak(flatpak, schemas, monkeypatch, desktop, expect
 def test_magnifier_outside_the_flatpak(schemas, monkeypatch):
     monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
     assert xutil.DesktopMagnifier().app_schema == CINNAMON[0]
+
+
+@pytest.fixture
+def restore_style(qapp):
+    yield
+    qapp.setStyle("fusion")
+
+
+def outline(window, text):
+    """Lightness of the outline of a check box in these colours."""
+    palette = QPalette()
+    for role, color in ((QPalette.ColorRole.Window, window), (QPalette.ColorRole.Base, window),
+                        (QPalette.ColorRole.WindowText, text), (QPalette.ColorRole.Text, text)):
+        palette.setColor(role, QColor(color))
+    box = QCheckBox()
+    box.setPalette(palette)
+    image = box.grab().toImage()
+    return image.pixelColor(0, image.height() // 2).lightness()
+
+
+LIGHT = ("#fbfbfb", "#303030")
+DARK = ("#2f2f2f", "#dadada")
+
+
+def test_check_boxes_stay_visible_in_a_dark_theme(flatpak, qapp, restore_style):
+    # Offscreen, the desktop prefers nothing, so Fusion darkens the outlines.
+    light, dark = outline(*LIGHT), outline(*DARK)
+    assert dark < 47
+    runtime.fix_style(qapp)
+    assert outline(*LIGHT) == light
+    assert outline(*DARK) > 47 + 25
+
+
+def test_check_boxes_stay_visible_in_a_light_theme_when_the_desktop_prefers_dark(
+        flatpak, qapp, restore_style, monkeypatch):
+    light, dark = outline(*LIGHT), outline(*DARK)
+    hints = SimpleNamespace(colorScheme=lambda: Qt.ColorScheme.Dark)
+    monkeypatch.setattr(runtime, "QGuiApplication", SimpleNamespace(styleHints=lambda: hints))
+    runtime.fix_style(qapp)
+    # Fusion itself still sees no preference: only the correction shows. It has to cancel the
+    # extra lightening that a real dark preference brings.
+    assert outline(*LIGHT) == pytest.approx(light * 1.1 / 2.4, abs=2)
+    assert outline(*DARK) == dark
+
+
+def test_the_style_is_only_changed_in_the_flatpak(appimage, qapp):
+    style = qapp.style()
+    runtime.fix_style(qapp)
+    assert qapp.style() is style
