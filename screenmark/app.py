@@ -3,20 +3,22 @@ import os
 import shlex
 import signal
 import sys
+from typing import Callable
 
 from PyQt6.QtCore import QProcess, QTimer
 from PyQt6.QtGui import QAction
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
-from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import __version__, runtime
 from .annotate import AnnotateOverlay
 from .cursor_overlay import CursorOverlay
 from .icon import app_icon
+from .release_notes import is_newer
 from .settings import Settings
 from .settings_dialog import SettingsDialog
 from .toast import Toast
-from .updater import Updater
+from .updater import State, Updater
 from .xutil import DesktopMagnifier, HotkeyManager, XState
 
 COMMANDS = ["annotate", "annotate-no-controls", "highlight", "spotlight", "zoom",
@@ -25,6 +27,42 @@ SERVER_NAME = runtime.server_name()
 AUTOSTART = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
                          "autostart", "screenmark.desktop")
 TEMP_KEYS = {"size_down": "[", "size_up": "]", "zoom_out": "-", "zoom_in": "="}
+
+
+class UpdateNotifier:
+    """Announce each new version once in the tray, but never while annotating."""
+
+    def __init__(self, settings, tray, is_annotating: Callable[[], bool],
+                 is_pending: Callable[[str], bool] = lambda version: True):
+        self.shown_last = False      # whether the last tray message was about an update
+        self._settings = settings
+        self._tray = tray
+        self._is_annotating = is_annotating
+        self._is_pending = is_pending    # whether a held message is still worth showing
+        self._held = None
+
+    def found(self, version):
+        notified = self._settings["notified_version"]
+        if version == notified or is_newer(notified, version):
+            return
+        if self._is_annotating():
+            self._held = version
+        else:
+            self._show(version)
+
+    def annotation_closed(self):
+        version, self._held = self._held, None
+        if version and self._is_pending(version):
+            self._show(version)
+
+    def _show(self, version):
+        self._held = None
+        self._tray.showMessage(f"Screenmark {version} is available", "Open Settings → About to update.")
+        self.shown_last = True
+        try:
+            self._settings.set("notified_version", version)
+        except OSError:
+            pass   # an exception in a slot aborts the app; the version is still remembered until it quits
 
 
 class Controller:
@@ -40,6 +78,7 @@ class Controller:
         self.annotate.message.connect(lambda m: self.toast.show_message(m))
         self.annotate.global_shortcut.connect(self.on_hotkey)
         self.settings_dialog = None
+        self.server: QLocalServer | None = None     # set by main()
         self.updater = Updater(self.s, runtime.make_installer())
 
         self.hotkeys = HotkeyManager()
@@ -48,10 +87,15 @@ class Controller:
         self.s.changed.connect(self._settings_changed)
 
         self._build_tray()
+        self.notifier = UpdateNotifier(self.s, self.tray, self.annotate.isVisible, self._update_pending)
+        self.updater.update_found.connect(self.notifier.found)
+        self.annotate.closed.connect(self.notifier.annotation_closed)
+        self.tray.messageClicked.connect(self._message_clicked)
         self._rebind()
         self.annotate.set_global_shortcuts(self.s["shortcuts"])
         if self.s["highlight_at_login"]:
             self.toggle_highlight(True)
+        self.updater.start()
 
     # ---------------------------------------------------------------- tray
     def _build_tray(self):
@@ -97,6 +141,15 @@ class Controller:
     def _tray_activated(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
             self.toggle_annotate(self.s["annotate_show_controls"])
+
+    def _update_pending(self, version):
+        """Whether `version` is still offered and not installed yet."""
+        release = self.updater.release
+        return release is not None and release.version == version and self.updater.state != State.READY
+
+    def _message_clicked(self):
+        if self.notifier.shown_last:
+            self.show_about()
 
     def _update_menu(self):
         sc = self.s["shortcuts"]
@@ -218,6 +271,7 @@ class Controller:
     def _grab_failed(self, name, seq):
         if name in TEMP_KEYS:
             return
+        self.notifier.shown_last = False
         self.tray.showMessage("Screenmark",
                               f"Could not register the shortcut {seq}: it is used by another program. "
                               "Choose another one in Settings → Shortcuts.",
@@ -245,13 +299,8 @@ class Controller:
         self.settings_dialog = None
 
     def show_about(self):
-        box = QMessageBox()
-        box.setWindowIcon(app_icon())
-        box.setIconPixmap(app_icon().pixmap(96, 96))
-        box.setWindowTitle("About Screenmark")
-        box.setText(f"<b>Screenmark {__version__}</b><br>Annotate the screen, highlight, spotlight and "
-                    "zoom the cursor on Linux (X11).<br><br>Free software under the GNU GPL v3 or later.")
-        box.exec()
+        self.show_settings()
+        self.settings_dialog.show_about()
 
     # -- autostart
     @staticmethod
@@ -287,9 +336,19 @@ class Controller:
             self.settings_dialog.show_autostart(on)
 
     def restart(self):
+        # First let go of the socket and the shortcuts, which the new copy will want.
+        if self.server:
+            self.server.close()
+        self.hotkeys.set_bindings({})    # not stop(): a stopped HotkeyManager cannot start again
         command = runtime.restart_command()
-        QProcess.startDetached(command[0], command[1:])
-        self.quit()
+        started, _pid = QProcess.startDetached(command[0], command[1:])
+        if started:
+            self.quit()
+            return
+        if self.server:
+            self.server.listen(SERVER_NAME)
+        self._rebind()
+        self.toast.show_message("Could not restart. Quit Screenmark and open it again.", 5000, force=True)
 
     def quit(self):
         self.hotkeys.stop()
@@ -335,6 +394,7 @@ def main(argv=None):
     server = QLocalServer()
     server.listen(SERVER_NAME)
     ctl = Controller(app)
+    ctl.server = server
 
     def on_conn():
         conn = server.nextPendingConnection()
