@@ -26,8 +26,9 @@ RECIPE=build/recipe
 mkdir -p "$RECIPE"
 cp packaging/appimage/screenmark.desktop "$RECIPE/"
 cp packaging/appimage/screenmark.appdata.xml "$RECIPE/"
+# -P: never import from the folder the AppImage is started in, such as Downloads
 cat > "$RECIPE/entrypoint.sh" <<'EOF'
-{{ python-executable }} -s -m screenmark "$@"
+{{ python-executable }} -s -P -m screenmark "$@"
 EOF
 printf '%s\n' "$WHEEL" > "$RECIPE/requirements.txt"
 
