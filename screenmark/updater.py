@@ -66,6 +66,15 @@ def parse_release(data: bytes) -> Release:
     )
 
 
+def new_request(url: str, timeout: int) -> QNetworkRequest:
+    """A request that says nothing about the user; `timeout` limits inactivity, in ms."""
+    request = QNetworkRequest(QUrl(url))
+    request.setRawHeader(b"User-Agent", b"Screenmark")
+    request.setRawHeader(b"Accept-Language", b"en")   # Qt would send the user's languages
+    request.setTransferTimeout(timeout)
+    return request
+
+
 class Updater(QObject):
     changed = pyqtSignal()           # state, release, progress or error
     update_found = pyqtSignal(str)   # version
@@ -105,11 +114,7 @@ class Updater(QObject):
             return
         self.error = ""
         self._set_state(State.CHECKING)
-        request = QNetworkRequest(QUrl(self._api_url))
-        request.setRawHeader(b"User-Agent", b"Screenmark")
-        request.setRawHeader(b"Accept-Language", b"en")   # Qt would send the user's languages
-        request.setTransferTimeout(TIMEOUT_MS)
-        reply = self._network.get(request)
+        reply = self._network.get(new_request(self._api_url, TIMEOUT_MS))
         reply.finished.connect(lambda: self._on_checked(reply))
 
     def install(self):
