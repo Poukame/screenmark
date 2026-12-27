@@ -339,7 +339,7 @@ class Controller:
         # First let go of the socket and the shortcuts, which the new copy will want.
         if self.server:
             self.server.close()
-        self.hotkeys.set_bindings({})    # not stop(): a stopped HotkeyManager cannot start again
+        self.hotkeys.release()    # not stop(): a stopped HotkeyManager cannot start again
         command = runtime.restart_command()
         started, _pid = QProcess.startDetached(command[0], command[1:])
         if started:

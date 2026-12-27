@@ -4,6 +4,7 @@ import pytest
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import QSystemTrayIcon
 
+from fake_xdisplay import start_hotkeys, stop_hotkeys, wait_until_bound
 from screenmark import app as app_module
 from screenmark import settings as settings_module
 from screenmark.app import SERVER_NAME, Controller, UpdateNotifier
@@ -137,7 +138,7 @@ def restart_fake(monkeypatch, started):
     fake = SimpleNamespace(
         server=SimpleNamespace(close=lambda: calls.append("close"),
                                listen=lambda name: calls.append(("listen", name))),
-        hotkeys=SimpleNamespace(set_bindings=lambda b: calls.append(("bind", b))),
+        hotkeys=SimpleNamespace(release=lambda: calls.append("release") or True),
         toast=SimpleNamespace(show_message=lambda text, *a, **k: calls.append(("toast", text, k))),
         _rebind=lambda: calls.append("rebind"),
         quit=lambda: calls.append("quit"),
@@ -150,14 +151,29 @@ START = ("start", ["screenmark", "--new"])
 
 def test_restart_order(qapp, monkeypatch):
     fake, calls = restart_fake(monkeypatch, started=True)
+    fake.hotkeys, display = start_hotkeys(monkeypatch, calls)
+    try:
+        fake.hotkeys.set_bindings({"annotate": "Ctrl+Alt+A"})
+        wait_until_bound(display)
+        calls.clear()
+        Controller.restart(fake)
+        # The server is closed, then every shortcut is released and synced, then comes the start.
+        assert calls == ["close", *["ungrab"] * 4, "sync", "sync", START, "quit"]
+    finally:
+        stop_hotkeys(fake.hotkeys, display)
+
+
+def test_restart_goes_ahead_without_a_release(qapp, monkeypatch):
+    fake, calls = restart_fake(monkeypatch, started=True)
+    fake.hotkeys = SimpleNamespace(release=lambda: False)
     Controller.restart(fake)
-    assert calls == ["close", ("bind", {}), START, "quit"]
+    assert calls == ["close", START, "quit"]
 
 
 def test_restart_that_cannot_start(qapp, monkeypatch):
     fake, calls = restart_fake(monkeypatch, started=False)
     Controller.restart(fake)
-    assert calls == ["close", ("bind", {}), START, ("listen", SERVER_NAME), "rebind",
+    assert calls == ["close", "release", START, ("listen", SERVER_NAME), "rebind",
                      ("toast", RESTART_FAILED, {"force": True})]
 
 

@@ -77,6 +77,7 @@ class HotkeyManager(QObject):
         self._lock = threading.Lock()
         self._wanted = {}          # name -> sequence
         self._dirty = True
+        self._released = []        # events to set once the current bindings are in place
         self._stop = False
         self._thread = threading.Thread(target=self._run, name="hotkeys", daemon=True)
         self._thread.start()
@@ -85,6 +86,21 @@ class HotkeyManager(QObject):
         with self._lock:
             self._wanted = dict(bindings)
             self._dirty = True
+
+    def release(self, timeout=1.0):
+        """Ungrab every shortcut and wait for the X server to have done it.
+
+        False if the thread is gone or does not answer within `timeout` seconds. The shortcuts
+        can be bound again afterwards with set_bindings().
+        """
+        if not self._thread.is_alive():
+            return False
+        done = threading.Event()
+        with self._lock:
+            self._wanted = {}
+            self._dirty = True
+            self._released.append(done)
+        return done.wait(timeout)
 
     def stop(self):
         self._stop = True
@@ -96,6 +112,7 @@ class HotkeyManager(QObject):
         while not self._stop:
             with self._lock:
                 dirty, wanted = self._dirty, dict(self._wanted)
+                released, self._released = self._released, []
                 self._dirty = False
             if dirty:
                 for (code, mods) in list(grabbed):
@@ -124,6 +141,8 @@ class HotkeyManager(QObject):
                         continue
                     grabbed[(code, mods)] = name
                 disp.sync()
+                for done in released:
+                    done.set()
             ready, _, _ = select.select([disp.fileno()], [], [], 0.1)
             while disp.pending_events():
                 ev = disp.next_event()
