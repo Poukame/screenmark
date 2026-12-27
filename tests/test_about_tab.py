@@ -1,10 +1,11 @@
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from PyQt6.QtCore import QCoreApplication, QEvent, QObject, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QImage
-from PyQt6.QtWidgets import QCheckBox
+from PyQt6.QtWidgets import QCheckBox, QLabel
 
 from screenmark import about_tab, release_notes, runtime
 from screenmark.about_tab import AboutTab
@@ -251,3 +252,10 @@ def test_long_texts_do_not_grow_the_window(settings, updater):
     assert dialog.about.status.wordWrap()
     assert dialog.about.status.textFormat() == Qt.TextFormat.PlainText
     dialog.close()
+
+
+def test_changelog_link_opens_the_releases(settings, updater):
+    tab = AboutTab(settings, updater, lambda: None)
+    [link] = [label.text() for label in tab.findChildren(QLabel)
+              if "Full changelog on GitHub" in label.text()]
+    assert re.findall(r'href="([^"]*)"', link) == ["https://github.com/Poukame/screenmark/releases"]

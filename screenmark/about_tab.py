@@ -16,7 +16,7 @@ from .icon import app_icon
 from .release_notes import installed_notes
 from .updater import State, Updater
 
-CHANGELOG_URL = "https://github.com/Poukame/screenmark/blob/main/screenmark/CHANGELOG.md"
+CHANGELOG_URL = "https://github.com/Poukame/screenmark/releases"
 NOTES_HEIGHT = 200
 # The states in which the notes are those of the newer release.
 RELEASE_STATES = (State.AVAILABLE, State.DOWNLOADING, State.READY, State.INSTALL_FAILED)
