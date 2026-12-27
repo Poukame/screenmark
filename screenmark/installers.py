@@ -30,6 +30,8 @@ DAMAGED = "The download was damaged. Try again."
 NOT_IN_REPOSITORY = "The update is not in the Flatpak repository yet. Try again later."
 NEW_PERMISSIONS = ("This version needs new permissions. "
                    "Run: flatpak update io.github.poukame.Screenmark")
+NOT_ALLOWED = ("Flatpak does not allow Screenmark to update itself. "
+               "Run: flatpak update io.github.poukame.Screenmark")
 INTERRUPTED = "The update was interrupted. Try again."
 UPDATE_FAILED = "The update failed. Try again later."
 NO_BUS = "Screenmark is not connected to the session bus."
@@ -39,6 +41,7 @@ FLATPAK_PATH = "/org/freedesktop/portal/Flatpak"
 UPDATE_MONITOR = "org.freedesktop.portal.Flatpak.UpdateMonitor"
 RUNNING, EMPTY, DONE, FAILED = range(4)     # "status" of the monitor's Progress signal
 NOT_SUPPORTED = "org.freedesktop.DBus.Error.NotSupported"
+ACCESS_DENIED = "org.freedesktop.DBus.Error.AccessDenied"    # refused once: Flatpak never asks again
 UPDATED_MARKER = "/app/.updated"    # Flatpak creates it once a newer version is installed
 NO_TIMEOUT = 0x7FFFFFFF         # what D-Bus takes as no limit, instead of 25 seconds
 
@@ -315,6 +318,8 @@ class FlatpakInstaller(QObject):
             self._fail(NOT_IN_REPOSITORY)
         elif status == FAILED and error == NOT_SUPPORTED:
             self._fail(NEW_PERMISSIONS)
+        elif status == FAILED and error == ACCESS_DENIED:
+            self._fail(NOT_ALLOWED)
         else:
             self._fail(reason if reason and isinstance(reason, str) else UPDATE_FAILED)
 

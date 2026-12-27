@@ -10,9 +10,12 @@ RELEASE = Release("1.1.0", "", "", "", "", 0, "")
 NOT_THERE_YET = "The update is not in the Flatpak repository yet. Try again later."
 NEW_PERMISSIONS = ("This version needs new permissions. "
                    "Run: flatpak update io.github.poukame.Screenmark")
+NOT_ALLOWED = ("Flatpak does not allow Screenmark to update itself. "
+               "Run: flatpak update io.github.poukame.Screenmark")
 INTERRUPTED = "The update was interrupted. Try again."
 FAILED = "The update failed. Try again later."
 NOT_SUPPORTED = "org.freedesktop.DBus.Error.NotSupported"
+ACCESS_DENIED = "org.freedesktop.DBus.Error.AccessDenied"
 OTHER_ERROR = "org.freedesktop.DBus.Error.Failed"
 ONE, TWO = "/monitor/one", "/monitor/two"
 
@@ -80,6 +83,8 @@ def test_running_without_operations_is_not_a_failure(run, info):
     ({"status": 2}, "finished"),
     ({"status": 1}, ("failed", NOT_THERE_YET)),
     ({"status": 3, "error": NOT_SUPPORTED, "error_message": "x"}, ("failed", NEW_PERMISSIONS)),
+    ({"status": 3, "error": ACCESS_DENIED, "error_message": "Application update not allowed"},
+     ("failed", NOT_ALLOWED)),
     ({"status": 3, "error": OTHER_ERROR, "error_message": "No space left"},
      ("failed", "No space left")),
 ])
@@ -122,6 +127,15 @@ def test_update(run, portal):
     assert [call[2].path() for call in portal.named("Close")] == [ONE]
 
 
+def test_update_refused_by_the_user(run, portal):
+    # The portal answers the call, then reports the refusal in a signal, now or from memory.
+    portal.reply(begin(run, portal, ONE))
+    portal.progress(ONE, {"status": 3, "error": ACCESS_DENIED,
+                          "error_message": "Application update not allowed"})
+    wait(lambda: run.events)
+    assert run.events == [("failed", NOT_ALLOWED)]
+
+
 def test_first_update_may_wait_for_the_user(run, portal, monkeypatch):
     timeouts = {}
     call = installers.call_portal
@@ -134,7 +148,8 @@ def test_first_update_may_wait_for_the_user(run, portal, monkeypatch):
     assert timeouts["Update"] == 0x7FFFFFFF   # D-Bus for "no limit"
 
 
-@pytest.mark.parametrize("name, reason", [(NOT_SUPPORTED, NEW_PERMISSIONS), (OTHER_ERROR, "Broken")])
+@pytest.mark.parametrize("name, reason", [(NOT_SUPPORTED, NEW_PERMISSIONS), (ACCESS_DENIED, NOT_ALLOWED),
+                                          (OTHER_ERROR, "Broken")])
 def test_error_replies(run, portal, name, reason):
     run.installer.start(RELEASE)
     wait(lambda: portal.named("Create"))
