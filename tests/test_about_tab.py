@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from PyQt6.QtCore import QCoreApplication, QEvent, QObject, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QImage
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QCheckBox, QLabel
 
 from screenmark import about_tab, release_notes, runtime
@@ -115,6 +116,21 @@ def test_button_actions(settings, updater, monkeypatch, state, action):
     put(updater, state)
     tab.button.click()
     assert calls == [action]
+
+
+def test_double_click_on_update_does_not_cancel(settings, updater):
+    tab = AboutTab(settings, updater, lambda: None)
+    put(updater, State.AVAILABLE)
+    tab.show()
+    window, button = tab.windowHandle(), Qt.MouseButton.LeftButton
+    centre = tab.button.mapTo(tab, tab.button.rect().center())
+    # Sent to the window, for Qt to make the same events of them as with a real mouse.
+    QTest.mouseDClick(window, button, pos=centre)
+    QCoreApplication.processEvents()
+    assert updater.state == State.DOWNLOADING       # "Cancel" has taken the place of "Update"
+    QTest.mouseClick(window, button, pos=centre)
+    QCoreApplication.processEvents()
+    assert updater.state == State.AVAILABLE
 
 
 def test_source_copy_opens_page(settings, updater, opened, monkeypatch):

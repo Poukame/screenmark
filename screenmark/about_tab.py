@@ -44,6 +44,13 @@ class NotesBrowser(QTextBrowser):
         return self._blank
 
 
+class SingleClickButton(QPushButton):
+    """Ignores the second click of a double click: by then the button may do something else."""
+
+    def mouseDoubleClickEvent(self, event):
+        pass
+
+
 class AboutTab(QWidget):
     def __init__(self, settings, updater: Updater, restart: Callable[[], None]):
         super().__init__()
@@ -67,7 +74,7 @@ class AboutTab(QWidget):
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.status)
         row = QHBoxLayout()
-        self.button = QPushButton()
+        self.button = SingleClickButton()
         self.button.setAutoDefault(False)   # Enter pressed elsewhere must not install anything
         self.button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.button.clicked.connect(self._on_button)
