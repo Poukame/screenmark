@@ -301,3 +301,21 @@ def test_failed_check_after_a_failed_install_offers_the_update_again(updater, ap
     check(updater)
     assert (updater.state, updater.error) == (State.AVAILABLE, "")
     assert updater.release.version == "1.1.0"
+
+
+@pytest.mark.parametrize("version, state, found", [
+    ("1.1.0", State.AVAILABLE, ["1.1.0"]),
+    ("1.0.3", State.CURRENT, []),
+])
+def test_unwritable_settings_do_not_stop_a_check(updater, api, settings, monkeypatch, version, state, found):
+    def disk_full():
+        raise OSError("disk full")
+
+    monkeypatch.setattr(settings, "save", disk_full)
+    api.serve(release(version))
+    seen = []
+    updater.update_found.connect(seen.append)
+    check(updater)
+    assert updater.state == state
+    assert (updater.release is not None) == bool(found)
+    assert seen == found

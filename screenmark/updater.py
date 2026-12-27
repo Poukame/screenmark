@@ -141,7 +141,10 @@ class Updater(QObject):
             # A network drop must not hide an update that is already known.
             self._set_state(State.AVAILABLE if self.release else State.CHECK_FAILED)
             return
-        self.settings.set("last_update_check", int(time.time()))
+        try:
+            self.settings.set("last_update_check", int(time.time()))
+        except OSError:
+            pass   # an exception in a slot aborts the app; losing the date only means an earlier check
         self.release = release if newer else None
         self._set_state(State.AVAILABLE if newer else State.CURRENT)
         if newer:
