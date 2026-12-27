@@ -8,6 +8,8 @@ present, teach or record. Written in Python with PyQt6 and python-xlib.
 
 ## Install
 
+### AppImage
+
 Download `Screenmark-x86_64_v<version>.AppImage` from the [latest release](https://github.com/Poukame/screenmark/releases/latest), then:
 
 ```bash
@@ -15,8 +17,26 @@ chmod +x Screenmark-x86_64_v*.AppImage
 ./Screenmark-x86_64_v*.AppImage
 ```
 
+### Flatpak
+
+```bash
+flatpak install --user https://poukame.github.io/screenmark/screenmark.flatpakref
+```
+
+Screenmark comes from its own signed repository, and Flatpak checks the signature of each version it installs.
+The KDE runtime it needs comes from [Flathub](https://flathub.org), which Flatpak offers to add if you don't have it.
+
+### First steps
+
 Screenmark lives in the system tray. Left-click the tray icon to annotate, or right-click it for the menu.
 Turn on *Settings → General → Start Screenmark when you log in* for autostart.
+
+### Updates
+
+Screenmark looks for a new version when it starts and once a day, and tells you when there is one.
+Click *Update* in *Settings → About*, then restart when it suits you. You can turn the automatic check off there.
+
+Version 1.0.3 and earlier can't update themselves: download the latest AppImage by hand one last time.
 
 ## Features
 
@@ -49,7 +69,10 @@ Command line (it also controls a running instance, so you can bind these in Cinn
 Screenmark-x86_64_v<version>.AppImage annotate|annotate-no-controls|highlight|spotlight|zoom|full-screen-zoom|clear|settings|quit
 ```
 
-Settings are stored in `~/.config/screenmark/settings.json`.
+With the Flatpak, start the command with `flatpak run io.github.poukame.Screenmark` instead.
+
+Settings are stored in `~/.config/screenmark/settings.json`, or in
+`~/.var/app/io.github.poukame.Screenmark/config/screenmark/settings.json` for the Flatpak.
 
 ## Limitations
 
@@ -61,7 +84,9 @@ Settings are stored in `~/.config/screenmark/settings.json`.
 ```bash
 python3 -m venv .venv && .venv/bin/pip install PyQt6 python-xlib
 .venv/bin/python -m screenmark
-./build-appimage.sh          # -> dist/Screenmark-x86_64_v<version>.AppImage
+./build-appimage.sh          # -> dist/Screenmark-x86_64_v<version>.AppImage and its .sha256
+./build-flatpak.sh           # -> build/flatpak-repo, signed if GPG_KEY is set
+./publish-flatpak.sh         # puts build/flatpak-repo on GitHub Pages, after asking
 ```
 
 ## License
