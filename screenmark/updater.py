@@ -138,7 +138,8 @@ class Updater(QObject):
             release = parse_release(bytes(reply.readAll()))
             newer = is_newer(release.version, self.current)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            self._set_state(State.CHECK_FAILED)
+            # A network drop must not hide an update that is already known.
+            self._set_state(State.AVAILABLE if self.release else State.CHECK_FAILED)
             return
         self.settings.set("last_update_check", int(time.time()))
         self.release = release if newer else None

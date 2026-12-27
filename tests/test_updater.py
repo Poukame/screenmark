@@ -278,3 +278,26 @@ def test_install_and_cancel_need_something_to_act_on(updater):
     updater.cancel()
     assert updater.state == State.IDLE
     assert updater._installer.started == [] and updater._installer.cancelled == 0
+
+
+def test_failed_check_keeps_a_known_update(updater, api, settings):
+    found = []
+    updater.update_found.connect(found.append)
+    check(updater)
+    settings.set("last_update_check", 1)  # so that a rewrite would show
+    api.serve("not json")
+    check(updater)
+    assert updater.state == State.AVAILABLE
+    assert updater.release.version == "1.1.0"
+    assert settings["last_update_check"] == 1
+    assert found == ["1.1.0"]
+
+
+def test_failed_check_after_a_failed_install_offers_the_update_again(updater, api):
+    check(updater)
+    updater.install()
+    updater._installer.failed.emit("x")
+    api.serve("", 403)
+    check(updater)
+    assert (updater.state, updater.error) == (State.AVAILABLE, "")
+    assert updater.release.version == "1.1.0"
