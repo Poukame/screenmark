@@ -9,7 +9,7 @@ from PyQt6.QtGui import QAction
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from . import __version__
+from . import __version__, runtime
 from .annotate import AnnotateOverlay
 from .cursor_overlay import CursorOverlay
 from .icon import app_icon
@@ -20,7 +20,7 @@ from .xutil import DesktopMagnifier, HotkeyManager, XState
 
 COMMANDS = ["annotate", "annotate-no-controls", "highlight", "spotlight", "zoom",
             "full-screen-zoom", "clear", "settings", "quit"]
-SERVER_NAME = f"screenmark-{os.getuid()}"
+SERVER_NAME = runtime.server_name()
 AUTOSTART = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
                          "autostart", "screenmark.desktop")
 TEMP_KEYS = {"size_down": "[", "size_up": "]", "zoom_out": "-", "zoom_in": "="}
@@ -254,15 +254,17 @@ class Controller:
     # -- autostart
     @staticmethod
     def _exec_line():
-        appimage = os.environ.get("APPIMAGE")
-        if appimage:
-            return shlex.quote(appimage)
-        return f"{shlex.quote(sys.executable)} -m screenmark"
+        return shlex.join(runtime.restart_command())
 
     def autostart_enabled(self):
+        if runtime.kind() == "flatpak":     # the sandbox cannot see the desktop's autostart folder
+            return bool(self.s["start_at_login"])
         return os.path.exists(AUTOSTART)
 
     def set_autostart(self, on):
+        if runtime.kind() == "flatpak":
+            runtime.request_autostart(on, self._autostart_answered)
+            return
         if on:
             os.makedirs(os.path.dirname(AUTOSTART), exist_ok=True)
             with open(AUTOSTART, "w", encoding="utf-8") as fh:
@@ -272,6 +274,15 @@ class Controller:
         elif os.path.exists(AUTOSTART):
             os.remove(AUTOSTART)
         self.s.set("start_at_login", on)
+
+    def _autostart_answered(self, on):
+        """Save and show what the desktop decided, in the Flatpak."""
+        try:
+            self.s.set("start_at_login", on)
+        except OSError:
+            pass   # an exception in a slot aborts the app; the setting still holds until it quits
+        if self.settings_dialog:
+            self.settings_dialog.show_autostart(on)
 
     def quit(self):
         self.hotkeys.stop()
@@ -300,7 +311,7 @@ def main(argv=None):
 
     app = QApplication(argv)
     app.setApplicationName("Screenmark")
-    app.setDesktopFileName("screenmark")
+    app.setDesktopFileName(runtime.desktop_id())
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(app_icon())
 

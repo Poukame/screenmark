@@ -1,0 +1,97 @@
+# Screenmark: screen annotation and cursor tools for X11.
+# Copyright (C) 2026 Poukame
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""How the app is packaged (Flatpak, AppImage or source), and what that changes."""
+from __future__ import annotations
+
+import os
+import sys
+import uuid
+from typing import Callable
+
+from PyQt6.QtCore import QCoreApplication, QMetaType, QObject, pyqtSlot
+from PyQt6.QtDBus import QDBusArgument, QDBusConnection, QDBusMessage
+
+from .installers import AppImageInstaller, FlatpakInstaller, call_portal, is_error
+
+DESKTOP_PORTAL = "org.freedesktop.portal.Desktop"
+DESKTOP_PATH = "/org/freedesktop/portal/desktop"
+
+
+def kind() -> str:
+    if os.environ.get("FLATPAK_ID"):
+        return "flatpak"
+    return "appimage" if os.environ.get("APPIMAGE") else "source"
+
+
+def desktop_id() -> str:
+    """Name of the app's .desktop file, without the extension."""
+    return os.environ.get("FLATPAK_ID") or "screenmark"
+
+
+def server_name() -> str:
+    """Local socket of the running copy."""
+    if kind() == "flatpak":
+        # /tmp is private to each instance of a Flatpak; this folder is shared by all of them.
+        folder = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+        return os.path.join(folder, "app", desktop_id(), "screenmark.sock")
+    return f"screenmark-{os.getuid()}"
+
+
+def restart_command() -> list[str]:
+    """Command that starts the installed version, which may be newer than the running one."""
+    if kind() == "flatpak":
+        return ["flatpak-spawn", "--latest-version", "screenmark"]
+    if kind() == "appimage":
+        return [os.environ["APPIMAGE"]]
+    return [sys.executable, "-m", "screenmark"]
+
+
+def make_installer() -> QObject | None:
+    """The installer for this packaging; None from source, which cannot update itself."""
+    if kind() == "flatpak":
+        return FlatpakInstaller()
+    if kind() == "appimage":
+        return AppImageInstaller(os.environ["APPIMAGE"])
+    return None
+
+
+class _BackgroundRequest(QObject):
+    """One request to the Background portal; it deletes itself once answered."""
+
+    def __init__(self, on: bool, done: Callable[[bool], None]):
+        super().__init__(QCoreApplication.instance())
+        self._done = done
+        bus = QDBusConnection.sessionBus()
+        token = "screenmark_" + uuid.uuid4().hex
+        sender = bus.baseService().removeprefix(":").replace(".", "_")
+        # Listen first, on the path the token leads to: the answer may come before the reply.
+        bus.connect("", f"{DESKTOP_PATH}/request/{sender}/{token}",
+                    "org.freedesktop.portal.Request", "Response", self._on_response)
+        command = QDBusArgument()       # a plain list would be sent as "av", which is ignored
+        command.add(["screenmark"], QMetaType.Type.QStringList.value)
+        options = {"handle_token": token, "autostart": on, "commandline": command,
+                   "reason": "Start Screenmark when you log in"}
+        call_portal(self, DESKTOP_PORTAL, DESKTOP_PATH, "org.freedesktop.portal.Background",
+                    "RequestBackground", ["", options],
+                    lambda reply: is_error(reply) and self._finish(False))
+
+    @pyqtSlot(QDBusMessage)
+    def _on_response(self, message):
+        arguments = message.arguments()
+        code, results = arguments if len(arguments) == 2 else (None, None)
+        self._finish(code == 0 and isinstance(results, dict) and results.get("autostart") is True)
+
+    def _finish(self, enabled):
+        done, self._done = self._done, None
+        if done:
+            self.deleteLater()
+            done(enabled)
+
+
+def request_autostart(on: bool, done: Callable[[bool], None]):
+    """Ask the desktop to start the Flatpak at login, or to stop doing so.
+
+    `done` receives whether it will be started; False as well if the request failed.
+    """
+    _BackgroundRequest(on, done)

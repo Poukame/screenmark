@@ -1,5 +1,6 @@
 """X11 helpers: global hotkeys, pointer state, input shapes, window compositing
 and the Cinnamon/GNOME full-screen magnifier."""
+import os
 import select
 import shutil
 import subprocess
@@ -10,6 +11,8 @@ from PyQt6.QtCore import QObject, QRect, pyqtSignal
 from PyQt6.QtGui import QImage, QPainter, QColor
 from Xlib import X, XK, display as xdisplay, error as xerror
 from Xlib.ext import shape
+
+from . import runtime
 
 # ---------------------------------------------------------------- key parsing
 
@@ -241,7 +244,13 @@ class DesktopMagnifier:
                                  timeout=3).stdout.split()
         except (OSError, subprocess.SubprocessError):
             return
-        for app_schema, mag_schema in self.SCHEMAS:
+        schemas = self.SCHEMAS
+        if runtime.kind() == "flatpak":
+            # The sandbox has the schemas of both desktops; only those of the running one work.
+            desktop = os.environ.get("XDG_CURRENT_DESKTOP", "")
+            cinnamon, gnome = schemas
+            schemas = [cinnamon] if "Cinnamon" in desktop else [gnome] if "GNOME" in desktop else []
+        for app_schema, mag_schema in schemas:
             if app_schema in out and mag_schema in out:
                 self.app_schema, self.mag_schema = app_schema, mag_schema
                 break

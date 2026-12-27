@@ -6,6 +6,7 @@ from PyQt6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDialo
                              QKeySequenceEdit, QLabel, QMessageBox, QPushButton, QSlider, QSpinBox,
                              QTabWidget, QVBoxLayout, QWidget)
 
+from . import runtime
 from .annotate import passthrough_key_problem
 from .settings import SHORTCUT_LABELS
 
@@ -104,10 +105,10 @@ class SettingsDialog(QDialog):
     def _general(self):
         w = QWidget()
         f = QFormLayout(w)
-        login = QCheckBox("Start Screenmark when you log in")
-        login.setChecked(self.c.autostart_enabled())
-        login.toggled.connect(self.c.set_autostart)
-        f.addRow(login)
+        self.login = QCheckBox("Start Screenmark when you log in")
+        self.login.setChecked(self.c.autostart_enabled())
+        self.login.toggled.connect(self.c.set_autostart)
+        f.addRow(self.login)
         f.addRow(self._check("highlight_at_login", "Highlight the cursor when the app starts"))
         f.addRow(self._check("show_messages", "Show on-screen messages (tool name, line weight, screenshot saved…)"))
         row = QWidget()
@@ -125,6 +126,12 @@ class SettingsDialog(QDialog):
         info.setWordWrap(True)
         f.addRow(info)
         return w
+
+    def show_autostart(self, on):
+        """Show what the desktop decided, without asking it again."""
+        self.login.blockSignals(True)
+        self.login.setChecked(on)
+        self.login.blockSignals(False)
 
     def _choose_dir(self):
         d = QFileDialog.getExistingDirectory(self, "Screenshot folder", self.s["screenshot_dir"])
@@ -258,5 +265,7 @@ class SettingsDialog(QDialog):
         if QMessageBox.question(self, "Restore Defaults",
                                 "Reset all settings and shortcuts to their defaults?") \
                 == QMessageBox.StandardButton.Yes:
+            if runtime.kind() == "flatpak":
+                self.login.setChecked(False)    # the desktop must be asked, not only the setting reset
             self.s.restore_defaults()
             self.close()
