@@ -1,0 +1,108 @@
+# Built by build-flatpak.sh.
+id: io.github.poukame.Screenmark
+default-branch: stable
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+base: com.riverbankcomputing.PyQt.BaseApp
+base-version: '6.11'
+command: screenmark
+
+# Flatpak refuses an in-app update that needs more than the installed version may do: adding
+# a permission here makes every user update by hand.
+finish-args:
+  - --no-inherit-permissions                        # the base app adds some for KDE
+  - --socket=x11
+  - --share=ipc
+  - --share=network                                 # check for updates
+  - --talk-name=org.kde.StatusNotifierWatcher       # tray icon
+  - --talk-name=org.freedesktop.Notifications
+  - --filesystem=~/Pictures/Screenmark:create       # default folder, whatever the language
+  - --filesystem=xdg-pictures
+  # Full screen zoom changes the settings of Cinnamon's or GNOME's magnifier.
+  - --talk-name=ca.desrt.dconf
+  - --env=GIO_EXTRA_MODULES=/app/lib/gio/modules
+  - --env=GSETTINGS_BACKEND=dconf
+
+build-options:
+  strip: true
+  env:
+    BASEAPP_REMOVE_WEBENGINE: '1'
+separate-locales: false
+
+cleanup-commands:
+  - /app/cleanup-BaseApp.sh
+  - rmdir /app/lib/debug    # empty, but enough to add a debug package to the repository
+
+modules:
+  - name: python-dependencies
+    buildsystem: simple
+    build-commands:
+      - pip3 install --no-index --no-deps --prefix=/app *.whl
+    sources:
+      - type: file
+        url: https://files.pythonhosted.org/packages/fc/b8/ff33610932e0ee81ae7f1269c890f697d56ff74b9f5b2ee5d9b7fa2c5355/python_xlib-0.33-py2.py3-none-any.whl
+        sha256: c3534038d42e0df2f1392a1b30a15a4ff5fdc2b86cfa94f072bf11b10a164398
+      - type: file
+        url: https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl
+        sha256: 4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274
+
+  # Only for its GIO module, which lets gsettings reach the desktop's own settings.
+  - name: dconf
+    buildsystem: meson
+    config-opts:
+      - -Dbash_completion=false
+      - -Dman=false
+      - -Dgtk_doc=false
+      - -Dvapi=false
+      - -Dsystemduserunitdir=/app/lib/systemd/user
+    cleanup:
+      - /bin/dconf
+      - /include/dconf
+      - /lib/libdconf.*
+      - /lib/pkgconfig/dconf.pc
+      - /lib/systemd
+      - /libexec/dconf-service
+      - /share/dbus-1
+    sources:
+      - type: archive
+        url: https://download.gnome.org/sources/dconf/0.49/dconf-0.49.0.tar.xz
+        sha256: 16a47e49a58156dbb96578e1708325299e4c19eea9be128d5bd12fd0963d6c36
+
+  # From https://github.com/linuxmint/cinnamon-desktop, tag 6.8.4 (commit
+  # 7f9c45ef583baf881b2ddf8647dc9b3cf28d7936). The runtime already has GNOME's.
+  - name: cinnamon-schemas
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 -t /app/share/glib-2.0/schemas *.xml
+      - glib-compile-schemas --strict /app/share/glib-2.0/schemas
+    sources:
+      - type: dir
+        path: schemas
+
+  # Only what the package needs from the checkout, so that nothing else can end up in it.
+  - name: screenmark
+    buildsystem: simple
+    build-commands:
+      - pip3 install --no-index --no-deps --no-build-isolation --prefix=/app .
+      - install -Dm644 -t /app/share/applications $FLATPAK_ID.desktop
+      - install -Dm644 -t /app/share/metainfo $FLATPAK_ID.metainfo.xml
+      # render the icon from the same code the app uses
+      - install -d /app/share/icons/hicolor/256x256/apps
+      - |
+        QT_QPA_PLATFORM=offscreen python3 -c "
+        import sys; from PyQt6.QtWidgets import QApplication; app = QApplication(sys.argv)
+        from screenmark.icon import draw_icon
+        sys.exit(not draw_icon(256).save('/app/share/icons/hicolor/256x256/apps/$FLATPAK_ID.png'))"
+    sources:
+      - type: dir
+        path: ../../screenmark
+        dest: screenmark
+      - type: file
+        path: ../../pyproject.toml
+      - type: file
+        path: ../../LICENSE
+      - type: file
+        path: io.github.poukame.Screenmark.desktop
+      - type: file
+        path: io.github.poukame.Screenmark.metainfo.xml

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.poukame.Screenmark</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Screenmark</name>
+  <developer id="io.github.poukame">
+    <name>Poukame</name>
+  </developer>
+  <summary>Screen annotation and cursor highlighting for presentations</summary>
+  <description>
+    <p>Draw arrows, shapes, text and free-hand strokes over any window, highlight or
+    spotlight the mouse cursor, show click animations and zoom around the cursor.
+    Designed for Linux desktops running X11 (Linux Mint Cinnamon, MATE, Xfce).</p>
+  </description>
+  <launchable type="desktop-id">io.github.poukame.Screenmark.desktop</launchable>
+  <url type="homepage">https://github.com/Poukame/screenmark</url>
+  <url type="bugtracker">https://github.com/Poukame/screenmark/issues</url>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <!-- Newest first. build-flatpak.sh checks that the first one is the version it builds. -->
+  <releases>
+    <release version="1.0.3" date="2026-12-14">
+      <url type="details">https://github.com/Poukame/screenmark/releases/tag/v1.0.3</url>
+    </release>
+  </releases>
+</component>
