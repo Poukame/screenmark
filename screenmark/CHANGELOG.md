@@ -1,4 +1,4 @@
-## 1.1.0 (2026-12-27)
+## 1.1.0 (2026-12-28)
 
 - **Update from the app.** Screenmark tells you when a new version is out, never while you are annotating, using the spotlight or zooming. Click *Update* in Settings → About, then restart when it suits you. It looks for a new version when it starts and once a day; you can turn that off in the same tab.
 - **New About tab.** Settings → About shows your version, what changed in it and whether a newer one is available.
